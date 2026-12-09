@@ -16,6 +16,69 @@ local orchestration and a local dashboard. Engineering knowledge and GitHub acce
 See the [project handoff](docs/PROJECT_HANDOFF.md) for the current baseline
 and the original audit records.
 
+## Stage 12 local database and identity
+
+Build the CLI, then create a disposable SQLite database in your temp
+directory. This example uses two workspaces with the same project ID to
+check that access stays scoped to the assigned workspace.
+
+```powershell
+Set-Location -LiteralPath 'E:\eip-workspace\eip'
+npm.cmd run check
+$folder = Join-Path $env:TEMP ('eip-identity-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $folder | Out-Null
+$db = Join-Path $folder 'controller.sqlite'
+node dist/cli.js identity --db $db init
+node dist/cli.js identity --db $db status
+node dist/cli.js identity --db $db user-add alice 'Alice'
+node dist/cli.js identity --db $db user-add bob 'Bob'
+node dist/cli.js identity --db $db user-add carol 'Carol'
+node dist/cli.js identity --db $db workspace-add alpha alice 'Alpha'
+node dist/cli.js identity --db $db workspace-add beta carol 'Beta'
+node dist/cli.js identity --db $db member-add alpha bob
+node dist/cli.js identity --db $db project-add alpha inventory 'Inventory'
+node dist/cli.js identity --db $db project-add beta inventory 'Private inventory'
+node dist/cli.js identity --db $db project-grant alpha inventory bob
+```
+
+Expect schema version `2` and integrity `ok`. Capture a temporary
+test token without printing it. The second lookup below must exit
+`1` with `Project is unavailable`.
+
+```powershell
+$priorToken = $env:EIP_IDENTITY_TOKEN
+try {
+  $env:EIP_IDENTITY_TOKEN = (node dist/cli.js identity --db $db token-issue bob | ConvertFrom-Json).token
+  node dist/cli.js identity --db $db projects
+  node dist/cli.js identity --db $db project alpha inventory
+  node dist/cli.js identity --db $db project beta inventory
+  $LASTEXITCODE
+
+  $backup = Join-Path $folder 'backup.sqlite'
+  $restored = Join-Path $folder 'restored.sqlite'
+  node dist/cli.js identity --db $db backup $backup
+  node dist/cli.js identity --db $backup restore $restored
+  node dist/cli.js identity --db $restored projects
+  $LASTEXITCODE
+  $env:EIP_IDENTITY_TOKEN = (node dist/cli.js identity --db $restored token-issue bob | ConvertFrom-Json).token
+  node dist/cli.js identity --db $restored projects
+} finally {
+  $env:EIP_IDENTITY_TOKEN = $priorToken
+}
+```
+
+The restored database should reject the old token with exit `1`. A newly
+issued token should list only the original `alpha/inventory` grant.
+Restore requires a new destination, and database administration is through
+the local OS operator. For real data, use an access-controlled directory
+outside Git. Back up before running `identity init` on an older EIP schema.
+Inspect that copy before switching to it. To repeat the migration, denial,
+and recovery tests on synthetic data, run
+`npm.cmd test -- tests/core/identity.test.ts`. Node.js 24 may print an
+experimental SQLite notice to stderr. See
+[ADR 0010](docs/decisions/0010-local-database-and-identity.md) for the
+roles and storage boundary.
+
 ## Stage 11 controlled validation
 
 Run the EIP checks and then validate the compiled application against a

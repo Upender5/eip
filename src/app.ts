@@ -13,6 +13,7 @@ import { registerGithubCommand } from './github-command.js';
 import { registerCatalogCommand } from './catalog-command.js';
 import { registerOrchestrateCommand } from './orchestrate-command.js';
 import { registerDashboardCommand } from './dashboard-command.js';
+import { registerIdentityCommand } from './identity-command.js';
 import { registerKnowledgeCommand } from './knowledge-command.js';
 import { OLLAMA_TIMEOUT_MS, ollamaModelProvider } from './core/ollama.js';
 import {
@@ -474,6 +475,7 @@ export function createProgram(signal?: AbortSignal): Command {
   registerCatalogCommand(program);
   registerOrchestrateCommand(program, signal);
   registerDashboardCommand(program);
+  registerIdentityCommand(program);
   program
     .command('quality [path]')
     .description(

@@ -16,13 +16,52 @@ local orchestration and a local dashboard. Engineering knowledge and GitHub acce
 See the [project handoff](docs/PROJECT_HANDOFF.md) for the current baseline
 and the original audit records.
 
+## Stage 14 project chat
+
+Run the browser chat with an existing Stage 12 demo project or create one
+using the instructions below. The chat server uses schema version `4`.
+Back up an older database before upgrading it with `identity init`.
+For the first check, bind a disposable repository and use synthetic
+messages. The local database intentionally saves chat history.
+
+```powershell
+Set-Location -LiteralPath 'E:\eip-workspace\eip'
+npm.cmd run build
+$repo = Join-Path $folder 'chat-demo'
+New-Item -ItemType Directory -Path $repo -Force | Out-Null
+[IO.File]::WriteAllText((Join-Path $repo 'package.json'), '{}')
+[IO.File]::WriteAllText((Join-Path $repo 'index.ts'), 'export const ready = true;')
+$bindings = Join-Path $folder 'chat-bindings.json'
+$binding = @{ workspace = 'alpha'; project = 'inventory'; root = $repo }
+[IO.File]::WriteAllText($bindings, (ConvertTo-Json -InputObject @($binding)))
+$credential = node dist/cli.js identity --db $db token-issue bob | ConvertFrom-Json
+$credential.token
+node dist/cli.js chat serve --db $db --bindings $bindings
+```
+
+Open [the local chat](http://127.0.0.1:4180), sign in with the temporary
+token, select `alpha / Inventory` and create a conversation. Use
+**Analyze repository** to check the file count and Node.js manifest
+evidence even when Ollama is offline. With Ollama running and
+`qwen3.5:2b` installed, type **Reply with exactly EIP_OK** and choose
+**Send**. You can stop a pending reply. Restart the chat server, sign
+in with the same token, and reopen the conversation to verify persistence.
+
+Each controller binds to loopback. Chat uses the Stage 13 token budget
+and shows finished token usage. A dropped connection cancels work. After
+an abrupt server shutdown, a running turn becomes interrupted after its
+two-minute lease. The Stage 10 dashboard remains available through
+`dashboard serve`. Run `npm.cmd test -- tests/core/chat.test.ts` for the
+HTTP, migration, failure and recovery cases.
+See [ADR 0012](docs/decisions/0012-project-chat.md) for the data boundary.
+
 ## Stage 13 context and usage controls
 
 Use the governed `usage` commands when project access and token budgets
 should apply. Complete the disposable Stage 12 setup below to create
 `$db`, `alpha/inventory`, and Bob's project grant. Upgrade an older
 database with `identity init` after taking a backup. The current schema
-version is `3`.
+version is `4`.
 
 ```powershell
 npm.cmd run build
@@ -88,7 +127,7 @@ node dist/cli.js identity --db $db project-add beta inventory 'Private inventory
 node dist/cli.js identity --db $db project-grant alpha inventory bob
 ```
 
-Expect schema version `3` and integrity `ok`. Capture a temporary
+Expect schema version `4` and integrity `ok`. Capture a temporary
 test token without printing it. The second lookup below must exit
 `1` with `Project is unavailable`.
 

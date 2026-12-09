@@ -67,14 +67,14 @@ it('migrates a Stage 12 database without losing identity tokens and initializes 
   const old = new DatabaseSync(file);
   try {
     old.exec(
-      'DROP TABLE usage_runs; DROP TABLE usage_policies; DROP TABLE generation_profiles; PRAGMA user_version = 2;',
+      'DROP TABLE chat_turns; DROP TABLE chat_threads; DROP TABLE usage_runs; DROP TABLE usage_policies; DROP TABLE generation_profiles; PRAGMA user_version = 2;',
     );
   } finally {
     old.close();
   }
   await expect(initIdentityDatabase(file)).resolves.toEqual({
     previous: 2,
-    version: 3,
+    version: 4,
   });
   await expect(generationProfile(file)).resolves.toMatchObject({
     id: 'local-qwen',

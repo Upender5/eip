@@ -78,6 +78,23 @@ const migrations = [
     CREATE INDEX usage_runs_by_day ON usage_runs(workspace_id, day);
     CREATE INDEX usage_runs_by_expiry ON usage_runs(workspace_id, status, expires_at);
   `,
+  `
+    CREATE TABLE chat_threads (
+      id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      title TEXT NOT NULL, updated_at INTEGER NOT NULL,
+      FOREIGN KEY (workspace_id, project_id) REFERENCES projects(workspace_id, id),
+      FOREIGN KEY (workspace_id, user_id) REFERENCES workspace_memberships(workspace_id, user_id)
+    ) STRICT;
+    CREATE TABLE chat_turns (
+      id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES chat_threads(id),
+      mode TEXT NOT NULL CHECK (mode IN ('ask','scan')), message TEXT NOT NULL,
+      answer TEXT, evidence TEXT, detail TEXT, created_at INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('running','completed','failed','cancelled','interrupted'))
+    ) STRICT;
+    CREATE INDEX chat_threads_owner ON chat_threads(workspace_id, project_id, user_id, updated_at);
+    CREATE INDEX chat_turns_thread ON chat_turns(thread_id, created_at);
+    CREATE UNIQUE INDEX chat_single_running_turn ON chat_turns(thread_id) WHERE status = 'running';
+  `,
 ] as const;
 export const identitySchemaVersion = migrations.length;
 

@@ -27,7 +27,12 @@ function send(
   body: string | Buffer,
   contentType = 'application/json; charset=utf-8',
 ) {
-  res.writeHead(status, {
+  res.writeHead(status, localResponseHeaders(contentType));
+  res.end(body);
+}
+
+export function localResponseHeaders(contentType: string) {
+  return {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
     'Content-Security-Policy':
@@ -35,8 +40,7 @@ function send(
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Cross-Origin-Resource-Policy': 'same-origin',
-  });
-  res.end(body);
+  };
 }
 
 function json(res: ServerResponse, status: number, value: unknown) {
@@ -47,7 +51,7 @@ function problem(res: ServerResponse, status: number, error: string) {
   json(res, status, { error });
 }
 
-function localRequest(req: IncomingMessage, port: number) {
+export function localRequest(req: IncomingMessage, port: number) {
   const matches = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const host = req.headers.host ?? '';
   return (

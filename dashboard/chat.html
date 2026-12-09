@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EIP Project Chat</title>
+    <link rel="stylesheet" href="/chat.css" />
+    <script src="/chat.js" type="module"></script>
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="brand">
+        <span aria-hidden="true">E</span>
+        <div><strong>EIP Workspace</strong><small>Local controller</small></div>
+      </div>
+      <section id="workspace" hidden>
+        <label for="project">Project</label>
+        <select id="project"></select>
+        <button id="new-thread" type="button" class="new">
+          New conversation
+        </button>
+        <h2>Conversations</h2>
+        <nav id="threads" aria-label="Conversations"></nav>
+        <button id="logout" type="button" class="quiet">Sign out</button>
+      </section>
+    </aside>
+    <main>
+      <section id="sign-in" class="welcome">
+        <h1>Project chat</h1>
+        <p>
+          Sign in with your local identity token to open an assigned project.
+        </p>
+        <form id="sign-in-form">
+          <label for="token">Identity token</label>
+          <div class="row">
+            <input
+              id="token"
+              type="password"
+              required
+              maxlength="43"
+              autocomplete="off"
+            />
+            <button class="primary" type="submit">Sign in</button>
+          </div>
+        </form>
+        <p id="login-status" role="status"></p>
+      </section>
+      <section id="chat" hidden>
+        <header>
+          <p id="project-name" class="subtle"></p>
+          <h1 id="thread-title">Project chat</h1>
+        </header>
+        <div class="work">
+          <div>
+            <div id="conversation" aria-label="Conversation"></div>
+            <form id="composer" hidden>
+              <label for="message">Message</label>
+              <textarea
+                id="message"
+                rows="3"
+                maxlength="1024"
+                placeholder="Ask about your project"
+              ></textarea>
+              <div class="compose-controls">
+                <label class="evidence-toggle"
+                  ><input type="checkbox" id="include-evidence" /> Include
+                  repository evidence</label
+                >
+                <div class="row">
+                  <button id="scan" type="button">Analyze repository</button>
+                  <button id="send" class="primary" type="submit">Send</button>
+                  <button id="cancel" type="button" hidden>Stop</button>
+                </div>
+              </div>
+            </form>
+            <p id="chat-status" role="status" aria-live="polite"></p>
+          </div>
+          <aside class="inspector" aria-labelledby="evidence-title">
+            <h2 id="evidence-title">Repository evidence</h2>
+            <div id="evidence"></div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

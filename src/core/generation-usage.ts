@@ -34,6 +34,7 @@ interface UsageRequest extends ProjectScope {
   replyTokens: number;
   requestId?: string | undefined;
   signal?: AbortSignal | undefined;
+  onText?: Parameters<ModelProvider['generate']>[0]['onText'];
 }
 
 function dayAt(now: number) {
@@ -315,6 +316,7 @@ export async function generateWithUsage(
       prompt: contextPlan.prepared,
       maxTokens: request.replyTokens,
       signal: providerSignal,
+      onText: request.onText,
     });
     providerSignal.throwIfAborted();
     const { promptTokens, outputTokens } = result.usage;

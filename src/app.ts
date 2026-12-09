@@ -15,6 +15,7 @@ import { registerOrchestrateCommand } from './orchestrate-command.js';
 import { registerDashboardCommand } from './dashboard-command.js';
 import { registerIdentityCommand } from './identity-command.js';
 import { registerUsageCommand } from './usage-command.js';
+import { registerChatCommand } from './chat-command.js';
 import { registerKnowledgeCommand } from './knowledge-command.js';
 import { OLLAMA_TIMEOUT_MS, ollamaModelProvider } from './core/ollama.js';
 import {
@@ -478,6 +479,7 @@ export function createProgram(signal?: AbortSignal): Command {
   registerDashboardCommand(program);
   registerIdentityCommand(program);
   registerUsageCommand(program, signal);
+  registerChatCommand(program);
   program
     .command('quality [path]')
     .description(

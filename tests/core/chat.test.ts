@@ -395,7 +395,7 @@ it('validates operator bindings and upgrades schema 3 with existing accounts int
   const old = new DatabaseSync(file);
   try {
     old.exec(
-      'DROP TABLE chat_turns; DROP TABLE chat_threads; PRAGMA user_version = 3;',
+      'DROP TABLE mesh_audit; DROP TABLE mesh_jobs; DROP TABLE mesh_devices; DROP TABLE chat_turns; DROP TABLE chat_threads; PRAGMA user_version = 3;',
     );
   } finally {
     old.close();

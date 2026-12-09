@@ -16,6 +16,7 @@ import { registerDashboardCommand } from './dashboard-command.js';
 import { registerIdentityCommand } from './identity-command.js';
 import { registerUsageCommand } from './usage-command.js';
 import { registerChatCommand } from './chat-command.js';
+import { registerMeshCommand } from './mesh-command.js';
 import { registerKnowledgeCommand } from './knowledge-command.js';
 import { OLLAMA_TIMEOUT_MS, ollamaModelProvider } from './core/ollama.js';
 import {
@@ -480,6 +481,7 @@ export function createProgram(signal?: AbortSignal): Command {
   registerIdentityCommand(program);
   registerUsageCommand(program, signal);
   registerChatCommand(program);
+  registerMeshCommand(program, signal);
   program
     .command('quality [path]')
     .description(

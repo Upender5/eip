@@ -8,6 +8,15 @@ commands. The [Stage 11 decision and results](decisions/0009-controlled-validati
 record the disposable validation and the remaining owner approval required
 before a pilot on an important repository.
 
+## Phase 2 local milestone
+
+Stage 15 adds a local HTTPS controller and a project-bound worker for read-only
+repository scans. The controller receives aggregate evidence and keeps device
+registrations, job state, and audit events in its SQLite database. Four checks
+passed on one Windows workstation using separate processes and automated tests.
+Two-device LAN validation remains open. See the [Stage 15 decision](decisions/0013-two-device-mesh.md)
+and [Windows walkthrough](MESH_SETUP.md) for the exact verification steps.
+
 ## Original audit snapshot
 
 Audit date 2026-11-30. EIP 0.1.0 is a developer-stage local CLI. The active

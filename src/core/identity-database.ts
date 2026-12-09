@@ -95,6 +95,36 @@ const migrations = [
     CREATE INDEX chat_turns_thread ON chat_turns(thread_id, created_at);
     CREATE UNIQUE INDEX chat_single_running_turn ON chat_turns(thread_id) WHERE status = 'running';
   `,
+  `
+    CREATE TABLE mesh_devices (
+      id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('invited','paired','revoked')),
+      invitation TEXT UNIQUE, invite_until INTEGER, credential TEXT UNIQUE,
+      FOREIGN KEY (workspace_id, project_id) REFERENCES projects(workspace_id, id),
+      UNIQUE(id, workspace_id, project_id),
+      CHECK ((state = 'invited' AND invitation IS NOT NULL AND invite_until IS NOT NULL AND credential IS NULL)
+          OR (state = 'paired' AND invitation IS NULL AND invite_until IS NULL AND credential IS NOT NULL)
+          OR (state = 'revoked' AND invitation IS NULL AND invite_until IS NULL AND credential IS NULL))
+    ) STRICT;
+    CREATE TABLE mesh_jobs (
+      id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+      workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('queued','running','completed','failed','cancelled')),
+      attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 2),
+      lease TEXT, lease_until INTEGER, result TEXT, created_at INTEGER NOT NULL,
+      FOREIGN KEY (device_id, workspace_id, project_id) REFERENCES mesh_devices(id, workspace_id, project_id),
+      CHECK ((state = 'running' AND lease IS NOT NULL AND lease_until IS NOT NULL)
+          OR (state <> 'running' AND lease IS NULL AND lease_until IS NULL)),
+      CHECK ((state = 'completed') = (result IS NOT NULL))
+    ) STRICT;
+    CREATE INDEX mesh_job_queue ON mesh_jobs(device_id, state, created_at, id);
+    CREATE TABLE mesh_audit (
+      id INTEGER PRIMARY KEY, device_id TEXT NOT NULL REFERENCES mesh_devices(id),
+      event TEXT NOT NULL CHECK (event IN ('invited','paired','revoked','restore-revoked')),
+      created_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX mesh_audit_device ON mesh_audit(device_id, id);
+  `,
 ] as const;
 export const identitySchemaVersion = migrations.length;
 
@@ -293,6 +323,20 @@ export async function copyIdentityDatabase(
         const credentialsCleared = restore && version >= 2;
         if (credentialsCleared)
           snapshot.exec('DELETE FROM credential_verifiers');
+        if (restore && version >= 5) {
+          snapshot
+            .prepare(
+              `
+            INSERT INTO mesh_audit (device_id, event, created_at)
+            SELECT id, 'restore-revoked', ? FROM mesh_devices WHERE state <> 'revoked';
+          `,
+            )
+            .run(Date.now());
+          snapshot.exec(`
+            UPDATE mesh_devices SET state = 'revoked', invitation = NULL, invite_until = NULL, credential = NULL;
+            UPDATE mesh_jobs SET state = 'cancelled', lease = NULL, lease_until = NULL WHERE state IN ('queued','running');
+          `);
+        }
         checkIntegrity(snapshot);
         return { version, integrity: 'ok', credentialsCleared };
       } finally {

@@ -16,10 +16,16 @@ local orchestration and a local dashboard. Engineering knowledge and GitHub acce
 See the [project handoff](docs/PROJECT_HANDOFF.md) for the current baseline
 and the original audit records.
 
+## Stage 15 two-device mesh
+
+Pair a worker with the local controller and queue a read-only repository scan.
+The controller receives aggregate evidence. The worker keeps source, filenames,
+and repository paths local. Start with the [Windows mesh walkthrough](docs/MESH_SETUP.md).
+
 ## Stage 14 project chat
 
 Run the browser chat with an existing Stage 12 demo project or create one
-using the instructions below. The chat server uses schema version `4`.
+using the instructions below. The current database schema version is `5`.
 Back up an older database before upgrading it with `identity init`.
 For the first check, bind a disposable repository and use synthetic
 messages. The local database intentionally saves chat history.
@@ -61,7 +67,7 @@ Use the governed `usage` commands when project access and token budgets
 should apply. Complete the disposable Stage 12 setup below to create
 `$db`, `alpha/inventory`, and Bob's project grant. Upgrade an older
 database with `identity init` after taking a backup. The current schema
-version is `4`.
+version is `5`.
 
 ```powershell
 npm.cmd run build
@@ -127,7 +133,7 @@ node dist/cli.js identity --db $db project-add beta inventory 'Private inventory
 node dist/cli.js identity --db $db project-grant alpha inventory bob
 ```
 
-Expect schema version `4` and integrity `ok`. Capture a temporary
+Expect schema version `5` and integrity `ok`. Capture a temporary
 test token without printing it. The second lookup below must exit
 `1` with `Project is unavailable`.
 

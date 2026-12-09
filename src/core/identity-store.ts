@@ -5,7 +5,7 @@ import {
   withIdentityDatabase,
 } from './identity-database.js';
 
-function identifier(value: string) {
+export function identifier(value: string) {
   if (!/^[a-z0-9][a-z0-9-]{0,47}$/u.test(value))
     throw new Error(
       'Use lowercase letters, digits and hyphens for identifiers (up to 48 characters).',
@@ -151,9 +151,7 @@ function authenticate(db: DatabaseSync, token: string | undefined) {
   return digest;
 }
 
-const visibleProjects = `
-  SELECT p.workspace_id AS workspace, p.id, p.name,
-         CASE WHEN w.role = 'owner' THEN 'owner' ELSE 'viewer' END AS access
+const projectVisibility = `
     FROM projects p
     JOIN workspace_memberships w ON w.workspace_id = p.workspace_id
     JOIN credential_verifiers c ON c.user_id = w.user_id
@@ -161,6 +159,30 @@ const visibleProjects = `
       AND g.project_id = p.id AND g.user_id = w.user_id
    WHERE c.digest = ? AND (w.role = 'owner' OR g.user_id IS NOT NULL)
 `;
+const visibleProjects = `
+  SELECT p.workspace_id AS workspace, p.id, p.name,
+         CASE WHEN w.role = 'owner' THEN 'owner' ELSE 'viewer' END AS access
+  ${projectVisibility}
+`;
+
+export function requireIdentityProject(
+  db: DatabaseSync,
+  token: string | undefined,
+  workspace: string,
+  project: string,
+) {
+  const digest = authenticate(db, token);
+  const result = db
+    .prepare(
+      'SELECT w.user_id AS principal ' +
+        projectVisibility +
+        ' AND p.workspace_id = ? AND p.id = ?',
+    )
+    .get(digest, identifier(workspace), identifier(project));
+  if (!result || typeof result.principal !== 'string')
+    throw new Error('Project is unavailable.');
+  return result.principal;
+}
 
 export function listIdentityProjects(file: string, token: string | undefined) {
   return withIdentityDatabase(file, true, (db) => {

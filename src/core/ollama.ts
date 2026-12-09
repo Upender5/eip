@@ -15,7 +15,7 @@ const CHAT_URL = 'http://127.0.0.1:11434/api/chat';
 const CHAT_TIMEOUT_MS = 90_000;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const LOCAL_MODEL = 'qwen3.5:2b';
-const LOCAL_DIGEST =
+export const LOCAL_DIGEST =
   '0689d44085e06d165161a8a9a1731344278cfb5aade63a3c3dbdb48ab54b130a';
 
 export async function fetchOllamaInventory(

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import {
   copyIdentityDatabase,
+  identitySchemaVersion,
   identityStatus,
   initIdentityDatabase,
 } from '../../src/core/identity-database.js';
@@ -57,25 +58,28 @@ async function setup() {
 it('initializes and upgrades a previous schema without changing existing identity records', async () => {
   await expect(initIdentityDatabase(file)).resolves.toEqual({
     previous: 0,
-    version: 2,
+    version: identitySchemaVersion,
   });
   await expect(initIdentityDatabase(file)).resolves.toEqual({
-    previous: 2,
-    version: 2,
+    previous: identitySchemaVersion,
+    version: identitySchemaVersion,
   });
   await addIdentityUser(file, 'owner', 'Original Owner');
   await addIdentityWorkspace(file, 'alpha', 'owner', 'Alpha');
   await addIdentityProject(file, 'alpha', 'inventory', 'Inventory');
   edit(
     file,
-    `DROP TABLE credential_verifiers;
+    `DROP TABLE usage_runs;
+    DROP TABLE usage_policies;
+    DROP TABLE generation_profiles;
+    DROP TABLE credential_verifiers;
     DROP TABLE project_memberships;
     DROP INDEX workspace_memberships_by_user;
     PRAGMA user_version = 1;`,
   );
   await expect(identityStatus(file)).resolves.toEqual({
     version: 1,
-    expectedVersion: 2,
+    expectedVersion: identitySchemaVersion,
     integrity: 'ok',
   });
   await expect(issueIdentityToken(file, 'owner')).rejects.toThrow(/upgrade/);
@@ -94,7 +98,7 @@ it('initializes and upgrades a previous schema without changing existing identit
   await expect(identityStatus(file)).resolves.toMatchObject({ version: 1 });
   await expect(initIdentityDatabase(file)).resolves.toEqual({
     previous: 1,
-    version: 2,
+    version: identitySchemaVersion,
   });
   const { token } = await issueIdentityToken(file, 'owner');
   await expect(
@@ -183,7 +187,7 @@ it('backs up and restores grants without overwriting files or resurrecting old c
   const token = (await issueIdentityToken(file, 'bob')).token;
   await setIdentityProjectGrant(file, 'alpha', 'inventory', 'bob', true);
   await expect(copyIdentityDatabase(file, backup, false)).resolves.toEqual({
-    version: 2,
+    version: identitySchemaVersion,
     integrity: 'ok',
     credentialsCleared: false,
   });
@@ -194,7 +198,7 @@ it('backs up and restores grants without overwriting files or resurrecting old c
     /already exists/,
   );
   await expect(copyIdentityDatabase(backup, restored, true)).resolves.toEqual({
-    version: 2,
+    version: identitySchemaVersion,
     integrity: 'ok',
     credentialsCleared: true,
   });
@@ -226,7 +230,10 @@ it('exposes the database lifecycle through the CLI and refuses missing credentia
     );
   const init = invoke('init');
   expect(init.status, init.stderr).toBe(0);
-  expect(JSON.parse(init.stdout)).toEqual({ previous: 0, version: 2 });
+  expect(JSON.parse(init.stdout)).toEqual({
+    previous: 0,
+    version: identitySchemaVersion,
+  });
   const status = invoke('status');
   expect(status.status, status.stderr).toBe(0);
   expect(JSON.parse(status.stdout)).toMatchObject({ integrity: 'ok' });

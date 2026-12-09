@@ -41,6 +41,43 @@ const migrations = [
     CREATE INDEX project_memberships_by_user
       ON project_memberships(workspace_id, user_id, project_id);
   `,
+  `
+    CREATE TABLE generation_profiles (
+      id TEXT NOT NULL, revision INTEGER NOT NULL, model TEXT NOT NULL,
+      model_digest TEXT NOT NULL CHECK (length(model_digest) = 64),
+      context_tokens INTEGER NOT NULL, max_reply_tokens INTEGER NOT NULL,
+      PRIMARY KEY (id, revision)
+    ) STRICT;
+    INSERT INTO generation_profiles VALUES (
+      'local-qwen', 1, 'qwen3.5:2b',
+      '0689d44085e06d165161a8a9a1731344278cfb5aade63a3c3dbdb48ab54b130a', 2048, 256
+    );
+    CREATE TABLE usage_policies (
+      workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id),
+      workspace_tokens INTEGER NOT NULL CHECK (workspace_tokens >= 0),
+      project_tokens INTEGER NOT NULL CHECK (project_tokens >= 0),
+      user_tokens INTEGER NOT NULL CHECK (user_tokens >= 0),
+      model_tokens INTEGER NOT NULL CHECK (model_tokens >= 0),
+      concurrent INTEGER NOT NULL CHECK (concurrent BETWEEN 0 AND 16)
+    ) STRICT;
+    CREATE TABLE usage_runs (
+      workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      request_id TEXT NOT NULL, profile_id TEXT NOT NULL, profile_revision INTEGER NOT NULL,
+      model TEXT NOT NULL, day TEXT NOT NULL, expires_at INTEGER NOT NULL,
+      context_tokens INTEGER NOT NULL, reply_tokens INTEGER NOT NULL,
+      estimated_prompt_tokens INTEGER NOT NULL, evidence_included INTEGER NOT NULL,
+      evidence_omitted INTEGER NOT NULL, reserved_tokens INTEGER NOT NULL CHECK (reserved_tokens > 0),
+      charged_tokens INTEGER NOT NULL CHECK (charged_tokens BETWEEN 0 AND reserved_tokens),
+      prompt_tokens INTEGER, output_tokens INTEGER,
+      status TEXT NOT NULL CHECK (status IN ('reserved','completed','cancelled','unknown')),
+      PRIMARY KEY (workspace_id, user_id, request_id),
+      FOREIGN KEY (workspace_id, project_id) REFERENCES projects(workspace_id, id),
+      FOREIGN KEY (workspace_id, user_id) REFERENCES workspace_memberships(workspace_id, user_id),
+      FOREIGN KEY (profile_id, profile_revision) REFERENCES generation_profiles(id, revision)
+    ) STRICT;
+    CREATE INDEX usage_runs_by_day ON usage_runs(workspace_id, day);
+    CREATE INDEX usage_runs_by_expiry ON usage_runs(workspace_id, status, expires_at);
+  `,
 ] as const;
 export const identitySchemaVersion = migrations.length;
 

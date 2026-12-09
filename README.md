@@ -16,6 +16,53 @@ local orchestration and a local dashboard. Engineering knowledge and GitHub acce
 See the [project handoff](docs/PROJECT_HANDOFF.md) for the current baseline
 and the original audit records.
 
+## Stage 13 context and usage controls
+
+Use the governed `usage` commands when project access and token budgets
+should apply. Complete the disposable Stage 12 setup below to create
+`$db`, `alpha/inventory`, and Bob's project grant. Upgrade an older
+database with `identity init` after taking a backup. The current schema
+version is `3`.
+
+```powershell
+npm.cmd run build
+node dist/cli.js usage --db $db profile
+$priorToken = $env:EIP_IDENTITY_TOKEN
+try {
+  $env:EIP_IDENTITY_TOKEN = (node dist/cli.js identity --db $db token-issue bob | ConvertFrom-Json).token
+  node dist/cli.js usage --db $db preview alpha inventory 'Reply with exactly EIP_OK' --context-tokens 400 --max-tokens 16 --evidence 'Disposable inventory demo'
+  node dist/cli.js usage --db $db ask alpha inventory 'Reply with exactly EIP_OK' --max-tokens 16
+  node dist/cli.js usage --db $db report alpha inventory
+} finally {
+  $env:EIP_IDENTITY_TOKEN = $priorToken
+}
+```
+
+The preview runs without Ollama and shows the estimated input, reserved
+reply space, evidence positions and available budget. The `ask` command
+needs Ollama with the verified local model running. Its JSON receipt
+includes measured tokens, the selected profile revision and model digest.
+The report shows remaining quota, UTC reset time and your recent runs in
+the selected project. Prompts, replies and evidence are not stored in the
+usage database. Shell command history may record arguments, so use
+synthetic text for this walkthrough.
+
+Each request first reserves 2,048 tokens, the verified provider context.
+Successful calls settle at measured usage. Interrupted calls with unknown
+usage keep the reserve. A request that cannot fit its required input or
+cannot obtain a reservation exits `1` before generation. To test denial
+without consuming any model tokens, set a deliberately low workspace
+cap on the disposable database and try `preview` or `ask` again.
+
+```powershell
+node dist/cli.js usage --db $db limits alpha --workspace-tokens 1000 --project-tokens 16384 --user-tokens 8192 --model-tokens 32768 --concurrent 2
+npm.cmd test -- tests/core/generation-usage.test.ts
+```
+
+See [ADR 0011](docs/decisions/0011-context-and-usage-controls.md) for
+default limits, recovery behavior and the distinction between governed
+project requests and the standalone local operator commands.
+
 ## Stage 12 local database and identity
 
 Build the CLI, then create a disposable SQLite database in your temp
@@ -41,7 +88,7 @@ node dist/cli.js identity --db $db project-add beta inventory 'Private inventory
 node dist/cli.js identity --db $db project-grant alpha inventory bob
 ```
 
-Expect schema version `2` and integrity `ok`. Capture a temporary
+Expect schema version `3` and integrity `ok`. Capture a temporary
 test token without printing it. The second lookup below must exit
 `1` with `Project is unavailable`.
 

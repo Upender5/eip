@@ -171,6 +171,7 @@ export function requireIdentityProject(
   workspace: string,
   project: string,
   ownerOnly = false,
+  ownerAction = 'manage builds',
 ) {
   const digest = authenticate(db, token);
   const result = db
@@ -183,7 +184,7 @@ export function requireIdentityProject(
   if (!result || typeof result.principal !== 'string')
     throw new Error('Project is unavailable.');
   if (ownerOnly && result.role !== 'owner')
-    throw new Error('Only workspace owners can manage builds.');
+    throw new Error(`Only workspace owners can ${ownerAction}.`);
   return result.principal;
 }
 

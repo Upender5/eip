@@ -12,7 +12,7 @@ in the browser is opt-in for each project and requires a workspace owner.
 Start with [step 1](#1-prepare-the-test-project) below to build EIP and create
 the disposable Git fixture. In the same VS Code terminal, create a separate
 local controller database, project binding, and audit directory. This demo
-creates a fresh schema 6 database. Before upgrading an existing database with
+creates a fresh database. Before upgrading an existing database with
 `identity init`, back it up to a private file.
 
 ```powershell

@@ -69,7 +69,9 @@ it('initializes and upgrades a previous schema without changing existing identit
   await addIdentityProject(file, 'alpha', 'inventory', 'Inventory');
   edit(
     file,
-    `DROP TABLE chat_builds;
+    `DROP TABLE extension_events;
+    DROP TABLE project_extensions;
+    DROP TABLE chat_builds;
     DROP TABLE mesh_audit;
     DROP TABLE mesh_jobs;
     DROP TABLE mesh_devices;

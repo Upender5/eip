@@ -135,6 +135,25 @@ const migrations = [
     ) STRICT;
     CREATE INDEX chat_builds_thread ON chat_builds(thread_id, created_at);
   `,
+  `
+    CREATE TABLE project_extensions (
+      workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      root TEXT NOT NULL, root_key TEXT NOT NULL, manifest TEXT NOT NULL,
+      revision INTEGER NOT NULL CHECK (revision > 0),
+      enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
+      run_id TEXT, run_until INTEGER,
+      PRIMARY KEY (workspace_id, project_id),
+      FOREIGN KEY (workspace_id, project_id) REFERENCES projects(workspace_id, id),
+      CHECK ((run_id IS NULL) = (run_until IS NULL))
+    ) STRICT;
+    CREATE TABLE extension_events (
+      id INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      actor TEXT REFERENCES users(id), event TEXT NOT NULL,
+      version TEXT, run_id TEXT, capabilities TEXT, created_at INTEGER NOT NULL,
+      FOREIGN KEY (workspace_id, project_id) REFERENCES projects(workspace_id, id)
+    ) STRICT;
+    CREATE INDEX extension_events_project ON extension_events(workspace_id, project_id, id);
+  `,
 ] as const;
 export const identitySchemaVersion = migrations.length;
 
@@ -351,6 +370,19 @@ export async function copyIdentityDatabase(
           snapshot.exec(
             "UPDATE chat_builds SET state = 'failed' WHERE state IN ('pending','applying');",
           );
+        if (restore && version >= 7) {
+          snapshot
+            .prepare(
+              `
+            INSERT INTO extension_events (workspace_id, project_id, event, created_at)
+            SELECT workspace_id, project_id, 'restore-disabled', ? FROM project_extensions WHERE enabled = 1;
+          `,
+            )
+            .run(Date.now());
+          snapshot.exec(`
+            UPDATE project_extensions SET enabled = 0, revision = revision + 1, run_id = NULL, run_until = NULL;
+          `);
+        }
         checkIntegrity(snapshot);
         return { version, integrity: 'ok', credentialsCleared };
       } finally {

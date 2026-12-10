@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "repository-insights",
+  "version": "1.0.0",
+  "description": "Count files within the approved project repository.",
+  "capabilities": ["inventory-summary"]
+}

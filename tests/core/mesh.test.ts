@@ -71,12 +71,12 @@ describe('Stage 15 mesh controller state', () => {
   it('upgrades a Stage 14 database without losing project registrations', async () => {
     await withIdentityDatabase(db, false, (db) =>
       db.exec(
-        'DROP TABLE chat_builds; DROP TABLE mesh_audit; DROP TABLE mesh_jobs; DROP TABLE mesh_devices; PRAGMA user_version = 4;',
+        'DROP TABLE extension_events; DROP TABLE project_extensions; DROP TABLE chat_builds; DROP TABLE mesh_audit; DROP TABLE mesh_jobs; DROP TABLE mesh_devices; PRAGMA user_version = 4;',
       ),
     );
     await expect(initIdentityDatabase(db)).resolves.toEqual({
       previous: 4,
-      version: 6,
+      version: 7,
     });
     await expect(
       meshInvite(db, 'workspace', 'project', 'worker'),

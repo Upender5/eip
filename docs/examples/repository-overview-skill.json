@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "repository-overview",
+  "version": "1.0.0",
+  "description": "Run project inventory and technology summaries in order.",
+  "steps": ["inventory-summary", "technology-summary"]
+}

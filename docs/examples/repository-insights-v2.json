@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "repository-insights",
+  "version": "2.0.0",
+  "description": "Count project files and report recognized technologies.",
+  "capabilities": ["inventory-summary", "technology-summary"]
+}

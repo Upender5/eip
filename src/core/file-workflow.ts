@@ -180,7 +180,10 @@ export async function planFileChange(options: {
   repo: string;
   file: string;
   requirement: string;
-  replacement: { text: string } | { model: string; provider: ModelProvider };
+  replacement:
+    | { text: string }
+    | { transform: (text: string) => string }
+    | { model: string; provider: ModelProvider };
   signal?: AbortSignal | undefined;
 }): Promise<FileTaskPlan> {
   const { repo, signal, replacement } = options;
@@ -193,6 +196,8 @@ export async function planFileChange(options: {
   let after: string;
   if ('text' in replacement) {
     after = checkedText(replacement.text);
+  } else if ('transform' in replacement) {
+    after = checkedText(replacement.transform(before));
   } else {
     const result = await replacement.provider.generate({
       model: replacement.model,

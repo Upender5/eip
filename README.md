@@ -16,6 +16,13 @@ local orchestration and a local dashboard. Engineering knowledge and GitHub acce
 See the [project handoff](docs/PROJECT_HANDOFF.md) for the current baseline
 and the original audit records.
 
+## Stage 16 approved feature build
+
+Preview and review a small inventory feature from a plain-language CLI request.
+The workflow binds the diff to a Git revision, checks boundary behavior,
+requires exact approval, and can preview a rollback. Follow the
+[disposable Windows walkthrough](docs/FEATURE_BUILD_SETUP.md).
+
 ## Stage 15 two-device mesh
 
 Pair a worker with the local controller and queue a read-only repository scan.

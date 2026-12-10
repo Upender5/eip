@@ -32,6 +32,33 @@ export function registerDashboardCommand(program: Command) {
       );
     });
   command
+    .command('migrate')
+    .description('Convert a dashboard configuration into a new local file')
+    .requiredOption('--config <path>', 'Original dashboard JSON file')
+    .requiredOption('--output <path>', 'New JSON file in a private directory')
+    .requiredOption('--to <version>', 'Target format version 1 or 2')
+    .action(
+      async ({
+        config,
+        output,
+        to,
+      }: {
+        config: string;
+        output: string;
+        to: string;
+      }) => {
+        if (to !== '1' && to !== '2')
+          throw new Error('Choose dashboard configuration version 1 or 2.');
+        const { migrateDashboardConfig } =
+          await import('./core/dashboard-config.js');
+        console.log(
+          JSON.stringify(
+            await migrateDashboardConfig(config, output, to === '1' ? 1 : 2),
+          ),
+        );
+      },
+    );
+  command
     .command('serve')
     .description('Start the local HTTP dashboard')
     .requiredOption('--config <path>', 'Dashboard configuration JSON')

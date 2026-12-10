@@ -16,6 +16,13 @@ local orchestration and a local dashboard. Engineering knowledge and GitHub acce
 See the [project handoff](docs/PROJECT_HANDOFF.md) for the current baseline
 and the original audit records.
 
+## Stage 19 dashboard maintenance and modernization
+
+The dashboard validates configuration paths at startup and accepts both
+dashboard JSON versions. Use `dashboard migrate` to convert a copy between
+versions and keep the original available for rollback. See the
+[Windows migration walkthrough](docs/DASHBOARD_MODERNIZATION.md).
+
 ## Stage 18 local skills and plugins
 
 Inspect a versioned skill, review a plugin's requested capabilities, and

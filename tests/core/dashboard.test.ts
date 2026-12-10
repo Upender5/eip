@@ -1,11 +1,21 @@
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import {
   createDashboardCredential,
+  loadDashboardConfig,
+  migrateDashboardConfig,
   validateDashboardConfig,
 } from '../../src/core/dashboard-config.js';
 import { createDashboardServer } from '../../src/core/dashboard-server.js';
@@ -63,7 +73,210 @@ it('rejects bad version, path, roles, grants and duplicate dashboard credentials
   ).toThrow(/unique/);
 });
 
-it('serves authentic project views while enforcing read-only role and project boundaries', async () => {
+it('rejects malformed and mixed report shapes in dashboard v2', () => {
+  const root = path.resolve('project');
+  const project = { id: 'alpha', name: 'Alpha', root };
+  const user = {
+    id: 'viewer',
+    role: 'viewer',
+    projects: ['alpha'],
+    tokenHash: createDashboardCredential().tokenHash,
+  };
+  for (const reports of [null, [], { extra: true }]) {
+    expect(() =>
+      validateDashboardConfig({
+        version: 2,
+        projects: [{ ...project, reports }],
+        users: [user],
+      }),
+    ).toThrow(/configuration/iu);
+  }
+  expect(() =>
+    validateDashboardConfig({
+      version: 2,
+      projects: [{ ...project, workflow: root }],
+      users: [user],
+    }),
+  ).toThrow(/unknown field/iu);
+  expect(() =>
+    validateDashboardConfig({
+      version: 1,
+      projects: [{ ...project, reports: {} }],
+      users: [user],
+    }),
+  ).toThrow(/unknown field/iu);
+  expect(() =>
+    validateDashboardConfig({
+      version: 2,
+      projects: [{ ...project, reports: { workflow: root + '\u0009invalid' } }],
+      users: [user],
+    }),
+  ).toThrow(/control characters/iu);
+  expect(() =>
+    validateDashboardConfig({
+      version: 2,
+      projects: [project],
+      users: [{ ...user, projects: ['other'] }],
+    }),
+  ).toThrow(/unique configured projects/iu);
+  expect(
+    validateDashboardConfig({
+      version: 2,
+      projects: [{ ...project, reports: {} }],
+      users: [user],
+    }).projects,
+  ).toEqual([project]);
+});
+
+async function migrationFixture(
+  run: (files: {
+    original: string;
+    candidate: string;
+    rollback: string;
+    folder: string;
+    config: object;
+  }) => Promise<void>,
+) {
+  const folder = await mkdtemp(
+    path.join(tmpdir(), 'eip dashboard migration café '),
+  );
+  const original = path.join(folder, 'legacy configuration.json');
+  const candidate = path.join(folder, 'candidate.json');
+  const rollback = path.join(folder, 'rollback.json');
+  const config = {
+    version: 1,
+    projects: [
+      {
+        id: 'alpha',
+        name: 'Alpha',
+        root: path.join(folder, 'project café'),
+        workflow: path.join(folder, 'workflow.json'),
+        requirements: path.join(folder, 'requirements.json'),
+      },
+      { id: 'beta', name: 'Beta', root: path.join(folder, 'other') },
+    ],
+    users: [
+      {
+        id: 'reviewer',
+        role: 'reviewer',
+        projects: ['alpha'],
+        tokenHash: createDashboardCredential().tokenHash,
+      },
+    ],
+  };
+  try {
+    await writeFile(original, JSON.stringify(config, null, 2));
+    await run({ original, candidate, rollback, folder, config });
+  } finally {
+    await rm(folder, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+it('converts v1 to v2 and back with identical paths, roles, credential hashes, and grants', async () => {
+  await migrationFixture(async ({ original, candidate, rollback, config }) => {
+    const bytes = await readFile(original, 'utf8');
+    const receipt = await migrateDashboardConfig(original, candidate, 2);
+    expect(receipt).toEqual({ from: 1, to: 2, projects: 2, users: 1 });
+    const v2 = JSON.parse(await readFile(candidate, 'utf8')) as {
+      version: number;
+      projects: Record<string, unknown>[];
+    };
+    expect(v2.version).toBe(2);
+    expect(v2.projects[0]).toHaveProperty('reports.workflow');
+    expect(v2.projects[0]).not.toHaveProperty('workflow');
+    expect(v2.projects[1]).not.toHaveProperty('reports');
+    expect(await loadDashboardConfig(candidate)).toEqual(
+      await loadDashboardConfig(original),
+    );
+    await expect(
+      migrateDashboardConfig(candidate, rollback, 1),
+    ).resolves.toMatchObject({ from: 2, to: 1 });
+    expect(JSON.parse(await readFile(rollback, 'utf8'))).toEqual(config);
+    expect(await readFile(original, 'utf8')).toBe(bytes);
+  });
+});
+
+it('never overwrites the source or an existing destination, even when converters race', async () => {
+  await migrationFixture(async ({ original, candidate, folder }) => {
+    const bytes = await readFile(original, 'utf8');
+    await expect(migrateDashboardConfig(original, original, 2)).rejects.toThrow(
+      /destination already exists/iu,
+    );
+    await expect(
+      migrateDashboardConfig(original, candidate, 1),
+    ).rejects.toThrow(/already uses/iu);
+    const racing = await Promise.allSettled([
+      migrateDashboardConfig(original, candidate, 2),
+      migrateDashboardConfig(original, candidate, 2),
+    ]);
+    expect(racing.filter(({ status }) => status === 'fulfilled')).toHaveLength(
+      1,
+    );
+    expect(racing).toContainEqual({
+      status: 'rejected',
+      reason: expect.objectContaining({
+        message: expect.stringMatching(/destination already exists/iu),
+      }),
+    });
+    const published = await readFile(candidate, 'utf8');
+    await expect(
+      migrateDashboardConfig(original, candidate, 2),
+    ).rejects.toThrow(/destination already exists/iu);
+    expect(await readFile(candidate, 'utf8')).toBe(published);
+    expect(await readFile(original, 'utf8')).toBe(bytes);
+    expect((await readdir(folder)).sort()).toEqual([
+      'candidate.json',
+      'legacy configuration.json',
+    ]);
+  });
+});
+
+it('rejects malformed, missing and oversized paths or inputs before publishing a candidate', async () => {
+  await migrationFixture(async ({ original, candidate, folder }) => {
+    await expect(
+      migrateDashboardConfig(original, path.join(folder, 'candidate.txt'), 2),
+    ).rejects.toThrow(/JSON destination/iu);
+    await expect(
+      migrateDashboardConfig(
+        original,
+        path.join(folder, 'missing', 'candidate.json'),
+        2,
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+    const alias = path.join(folder, 'alias');
+    const actual = path.join(folder, 'actual');
+    await mkdir(actual);
+    await symlink(actual, alias, 'junction');
+    await expect(
+      migrateDashboardConfig(
+        original,
+        path.join(alias, 'through-alias.json'),
+        2,
+      ),
+    ).rejects.toThrow(/symbolic link or junction/iu);
+    await writeFile(original, '{');
+    await expect(
+      migrateDashboardConfig(original, candidate, 2),
+    ).rejects.toThrow(/valid UTF-8 JSON/iu);
+    await writeFile(original, ' '.repeat(32_769));
+    await expect(
+      migrateDashboardConfig(original, candidate, 2),
+    ).rejects.toThrow(/bounded/iu);
+    expect(await readdir(actual)).toEqual([]);
+    expect((await readdir(folder)).sort()).toEqual([
+      'actual',
+      'alias',
+      'legacy configuration.json',
+    ]);
+  });
+});
+
+it.each([1, 2])(
+  'serves the same project views and authorization with dashboard configuration v%i',
+  checkDashboardViews,
+);
+
+async function checkDashboardViews(version: number) {
   const folder = await mkdtemp(path.join(tmpdir(), 'eip dashboard café '));
   const root = path.join(folder, 'repo');
   const state = path.join(folder, 'run.json');
@@ -110,32 +323,39 @@ it('serves authentic project views while enforcing read-only role and project bo
     }),
     store.save,
   );
-  const config = validateDashboardConfig({
-    version: 1,
-    projects: [
-      { id: 'alpha', name: 'Alpha', root, workflow: state, requirements },
-      {
-        id: 'broken',
-        name: 'Missing project',
-        root: path.join(folder, 'PRIVATE_PATH_MARKER'),
-      },
-      { id: 'other', name: 'Hidden project', root },
-    ],
-    users: [
-      {
-        id: 'reviewer',
-        role: 'reviewer',
-        tokenHash: reviewer.tokenHash,
-        projects: ['alpha', 'broken'],
-      },
-      {
-        id: 'viewer',
-        role: 'viewer',
-        tokenHash: viewer.tokenHash,
-        projects: ['alpha'],
-      },
-    ],
-  });
+  const original = path.join(folder, 'dashboard-v1.json');
+  const next = path.join(folder, 'dashboard-v2.json');
+  await writeFile(
+    original,
+    JSON.stringify({
+      version: 1,
+      projects: [
+        { id: 'alpha', name: 'Alpha', root, workflow: state, requirements },
+        {
+          id: 'broken',
+          name: 'Missing project',
+          root: path.join(folder, 'PRIVATE_PATH_MARKER'),
+        },
+        { id: 'other', name: 'Hidden project', root },
+      ],
+      users: [
+        {
+          id: 'reviewer',
+          role: 'reviewer',
+          tokenHash: reviewer.tokenHash,
+          projects: ['alpha', 'broken'],
+        },
+        {
+          id: 'viewer',
+          role: 'viewer',
+          tokenHash: viewer.tokenHash,
+          projects: ['alpha'],
+        },
+      ],
+    }),
+  );
+  if (version === 2) await migrateDashboardConfig(original, next, 2);
+  const config = await loadDashboardConfig(version === 1 ? original : next);
   const server = await createDashboardServer(config);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -270,4 +490,4 @@ it('serves authentic project views while enforcing read-only role and project bo
     await closed;
     await rm(folder, { recursive: true, force: true });
   }
-});
+}

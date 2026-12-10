@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   mkdtemp,
   mkdir,
   readFile,
+  readdir,
   rename,
   rm,
   writeFile,
@@ -33,6 +35,7 @@ import {
   addIdentityUser,
   addIdentityWorkspace,
   issueIdentityToken,
+  revokeIdentityToken,
   setIdentityProjectGrant,
 } from '../../src/core/identity-store.js';
 import type {
@@ -102,11 +105,19 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-async function start(provider?: ModelProvider) {
+async function start(provider?: ModelProvider, audit?: string) {
   server = await createChatServer(
     file,
-    [{ workspace: 'alpha', project: 'demo', root: repo }],
+    [
+      {
+        workspace: 'alpha',
+        project: 'demo',
+        root: repo,
+        ...(audit && { inventoryBuild: true }),
+      },
+    ],
     provider,
+    audit,
   );
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -124,6 +135,203 @@ async function start(provider?: ModelProvider) {
       },
     });
 }
+
+const initialStock = '{\n  "lowStockThreshold": 5\n}\n';
+function fixtureGit(...args: string[]) {
+  execFileSync(
+    'git',
+    ['-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', ...args],
+    { cwd: repo, stdio: 'ignore' },
+  );
+}
+
+async function buildFixture() {
+  const target = path.join(repo, 'inventory-settings.json');
+  const audit = path.join(folder, 'audit');
+  await mkdir(audit);
+  await writeFile(target, initialStock);
+  fixtureGit('init', '-b', 'feat/inventory');
+  fixtureGit('config', 'user.name', 'EIP Fixture');
+  fixtureGit('config', 'user.email', 'eip@example.invalid');
+  fixtureGit('add', 'inventory-settings.json');
+  fixtureGit('commit', '-m', 'Inventory fixture');
+  const generate = vi.fn<ModelProvider['generate']>();
+  const call = await start(providerOf(generate), audit);
+  const thread = await created(call);
+  const route = thread + '/builds';
+  const post = (body: unknown) => ({
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+  const preview = async () => {
+    const response = await call(
+      route,
+      post({ message: 'Set low stock threshold to 8' }),
+    );
+    expect(response.status).toBe(201);
+    return (await response.json()) as {
+      id: string;
+      approval: string;
+      riskApproval: string;
+      diff: string;
+      acceptance: { passed: boolean }[];
+    };
+  };
+  return { call, thread, route, post, preview, target, audit, generate };
+}
+
+it('previews without mutation, approves one exact plan, reloads it after restart, and separately approves rollback', async () => {
+  const { call, route, post, preview, target, audit, generate } =
+    await buildFixture();
+  const proposed = await preview();
+  expect(proposed.diff).toContain('+  "lowStockThreshold": 8');
+  expect(proposed.acceptance.map(({ passed }) => passed)).toEqual([
+    true,
+    true,
+    true,
+  ]);
+  expect(JSON.stringify(proposed)).not.toContain(repo);
+  expect(await readFile(target, 'utf8')).toBe(initialStock);
+  const approve = (plan: typeof proposed) =>
+    post({ approval: plan.approval, riskApproval: plan.riskApproval });
+  const applied = await Promise.all([
+    call(`${route}/${proposed.id}/apply`, approve(proposed)),
+    call(`${route}/${proposed.id}/apply`, approve(proposed)),
+  ]);
+  expect(applied.map((response) => response.status).sort()).toEqual([200, 409]);
+  expect(await readFile(target, 'utf8')).toBe(initialStock.replace('5', '8'));
+  await stop();
+  const reopened = await start(providerOf(generate), audit);
+  expect(await (await reopened(route)).json()).toMatchObject({
+    builds: [
+      {
+        id: proposed.id,
+        state: 'applied',
+        receipt: {
+          completed: [
+            'approved',
+            'precondition-checked',
+            'applied',
+            'verified',
+          ],
+        },
+      },
+    ],
+  });
+  const response = await reopened(`${route}/${proposed.id}/rollback`, post({}));
+  expect(response.status).toBe(201);
+  const rollback = (await response.json()) as typeof proposed;
+  expect(rollback.diff).toContain('+  "lowStockThreshold": 5');
+  expect(await readFile(target, 'utf8')).toBe(initialStock.replace('5', '8'));
+  expect(
+    (await reopened(`${route}/${rollback.id}/apply`, approve(proposed))).status,
+  ).toBe(409);
+  expect(
+    (await reopened(`${route}/${rollback.id}/apply`, approve(rollback))).status,
+  ).toBe(200);
+  expect(await readFile(target, 'utf8')).toBe(initialStock);
+  expect((await readdir(audit)).sort()).toEqual(
+    [proposed.id + '.jsonl', rollback.id + '.jsonl'].sort(),
+  );
+  expect(
+    await readFile(path.join(audit, rollback.id + '.jsonl'), 'utf8'),
+  ).toContain('verified');
+  expect(generate).not.toHaveBeenCalled();
+}, 25_000);
+
+it('denies viewer, unrelated conversation, invalid credentials, cross-origin requests and malformed approvals', async () => {
+  const { call, route, post, preview, target, audit } = await buildFixture();
+  const proposed = await preview();
+  const endpoint = `${route}/${proposed.id}/apply`;
+  const approval = {
+    approval: proposed.approval,
+    riskApproval: proposed.riskApproval,
+  };
+  expect((await call(route, {}, member)).status).toBe(403);
+  expect((await call(endpoint, post(approval), 'bad')).status).toBe(401);
+  expect(
+    (await call(endpoint.replace('/alpha/', '/beta/'), post(approval))).status,
+  ).toBe(404);
+  const different = await created(call);
+  expect(
+    (await call(`${different}/builds/${proposed.id}/apply`, post(approval)))
+      .status,
+  ).toBe(404);
+  expect(
+    (
+      await call(endpoint, {
+        ...post(approval),
+        headers: { Origin: 'https://example.invalid' },
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await call(endpoint, post({ approval: proposed.approval }))).status,
+  ).toBe(400);
+  expect((await call(endpoint, post({ ...approval, root: repo }))).status).toBe(
+    400,
+  );
+  expect(
+    (await call(endpoint, post({ ...approval, riskApproval: '0'.repeat(64) })))
+      .status,
+  ).toBe(409);
+  expect(
+    (await call(`${route}/${proposed.id}/rollback`, post({}))).status,
+  ).toBe(409);
+  expect(
+    (await call(route, post({ message: 'Delete the project' }))).status,
+  ).toBe(400);
+  expect((await call(route, post({ message: 'x'.repeat(513) }))).status).toBe(
+    400,
+  );
+  await revokeIdentityToken(file, 'owner');
+  expect((await call(endpoint, post(approval))).status).toBe(401);
+  expect(await readdir(audit)).toEqual([]);
+  expect(await readFile(target, 'utf8')).toBe(initialStock);
+}, 25_000);
+
+it('rejects stale revisions, edited settings and rollback after an intervening edit', async () => {
+  const { call, route, post, preview, target } = await buildFixture();
+  const apply = (plan: Awaited<ReturnType<typeof preview>>) =>
+    call(
+      `${route}/${plan.id}/apply`,
+      post({ approval: plan.approval, riskApproval: plan.riskApproval }),
+    );
+  const older = await preview();
+  fixtureGit('commit', '--allow-empty', '-m', 'Advance revision');
+  expect((await apply(older)).status).toBe(409);
+  expect(await readFile(target, 'utf8')).toBe(initialStock);
+  const willBeEdited = await preview();
+  const intervening = initialStock.replace('5', '7');
+  await writeFile(target, intervening);
+  expect((await apply(willBeEdited)).status).toBe(409);
+  expect(await readFile(target, 'utf8')).toBe(intervening);
+  const current = await preview();
+  expect((await apply(current)).status).toBe(200);
+  await writeFile(target, intervening);
+  expect((await call(`${route}/${current.id}/rollback`, post({}))).status).toBe(
+    409,
+  );
+  expect(await readFile(target, 'utf8')).toBe(intervening);
+}, 25_000);
+
+it('requires an explicit build binding and a separate audit directory', async () => {
+  const call = await start();
+  const thread = await created(call);
+  expect((await call(thread + '/builds')).status).toBe(409);
+  const binding = {
+    workspace: 'alpha',
+    project: 'demo',
+    root: repo,
+    inventoryBuild: true,
+  } as const;
+  await expect(createChatServer(file, [binding])).rejects.toThrow(
+    /audit directory/iu,
+  );
+  await expect(
+    createChatServer(file, [binding], undefined, repo),
+  ).rejects.toThrow(/outside all project/iu);
+});
 
 async function created(call: Awaited<ReturnType<typeof start>>) {
   const response = await call(project, { method: 'POST', body: '{}' });
@@ -395,7 +603,7 @@ it('validates operator bindings and upgrades schema 3 with existing accounts int
   const old = new DatabaseSync(file);
   try {
     old.exec(
-      'DROP TABLE mesh_audit; DROP TABLE mesh_jobs; DROP TABLE mesh_devices; DROP TABLE chat_turns; DROP TABLE chat_threads; PRAGMA user_version = 3;',
+      'DROP TABLE chat_builds; DROP TABLE mesh_audit; DROP TABLE mesh_jobs; DROP TABLE mesh_devices; DROP TABLE chat_turns; DROP TABLE chat_threads; PRAGMA user_version = 3;',
     );
   } finally {
     old.close();

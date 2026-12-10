@@ -345,6 +345,7 @@ async function writeApprovedFile(
   before: FileSnapshot,
   after: string,
   signal?: AbortSignal,
+  authorizeWrite?: () => Promise<void>,
 ): Promise<void> {
   const directory = path.dirname(before.target);
   const parent = await inspectUnlinkedPath(directory);
@@ -363,6 +364,7 @@ async function writeApprovedFile(
     } finally {
       await handle.close();
     }
+    await authorizeWrite?.();
     const current = await readSnapshot(root, file, signal);
     if (
       !isSameFilesystemEntry(current.parent, before.parent) ||
@@ -391,7 +393,11 @@ export async function applyFileChange(
   approval: string,
   repo: string,
   signal?: AbortSignal,
-  controls: { riskApproval?: string; auditPath?: string } = {},
+  controls: {
+    riskApproval?: string;
+    auditPath?: string;
+    authorizeWrite?: () => Promise<void>;
+  } = {},
 ): Promise<FileWorkflowResult> {
   const expected = approvalFor(plan);
   const { file } = plan.task;
@@ -475,7 +481,14 @@ export async function applyFileChange(
       ) {
         throw new Error('Git changed during approval. Make a new plan.');
       }
-      await writeApprovedFile(root, file, before, plan.after, signal);
+      await writeApprovedFile(
+        root,
+        file,
+        before,
+        plan.after,
+        signal,
+        controls.authorizeWrite,
+      );
       result.completed.push('applied');
       // Once the write commits, verify it even if the caller requests cancellation.
       const written = await readSnapshot(root, file);

@@ -53,6 +53,7 @@
         <div class="work">
           <div>
             <div id="conversation" aria-label="Conversation"></div>
+            <section id="builds" aria-label="Feature builds" hidden></section>
             <form id="composer" hidden>
               <label for="message">Message</label>
               <textarea
@@ -68,6 +69,9 @@
                 >
                 <div class="row">
                   <button id="scan" type="button">Analyze repository</button>
+                  <button id="preview-build" type="button" hidden>
+                    Preview build
+                  </button>
                   <button id="send" class="primary" type="submit">Send</button>
                   <button id="cancel" type="button" hidden>Stop</button>
                 </div>

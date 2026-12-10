@@ -37,7 +37,7 @@ node dist/cli.js mesh serve --db $db --cert $cert --key $key --listen $ip --port
 
 Expect `Mesh controller listening` and keep the terminal open. To use an
 existing database, make a private backup with `identity --db <file> backup
-<new-file>` before `identity init` upgrades it to schema `5`. Restoring a
+<new-file>` before `identity init` upgrades it to the current schema. Restoring a
 snapshot invalidates worker credentials and invitations and cancels unfinished
 jobs. If Git is installed elsewhere, find `openssl.exe` in its `usr\bin`
 directory. If the TLS port is occupied, use another port consistently in the

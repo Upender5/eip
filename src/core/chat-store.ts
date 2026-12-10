@@ -26,12 +26,18 @@ const leaseMs = 120_000;
 const maxThreads = 100;
 const maxTurns = 100;
 
-function threadFor(db: DatabaseSync, scope: ChatScope, id: string) {
+export function threadFor(
+  db: DatabaseSync,
+  scope: ChatScope,
+  id: string,
+  ownerOnly = false,
+) {
   const user = requireIdentityProject(
     db,
     scope.token,
     scope.workspace,
     scope.project,
+    ownerOnly,
   );
   const thread = db
     .prepare(

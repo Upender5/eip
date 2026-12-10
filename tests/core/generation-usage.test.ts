@@ -11,7 +11,10 @@ import {
   previewGeneration,
   setGenerationLimits,
 } from '../../src/core/generation-usage.js';
-import { initIdentityDatabase } from '../../src/core/identity-database.js';
+import {
+  identitySchemaVersion,
+  initIdentityDatabase,
+} from '../../src/core/identity-database.js';
 import {
   addIdentityProject,
   addIdentityUser,
@@ -67,14 +70,14 @@ it('migrates a Stage 12 database without losing identity tokens and initializes 
   const old = new DatabaseSync(file);
   try {
     old.exec(
-      'DROP TABLE mesh_audit; DROP TABLE mesh_jobs; DROP TABLE mesh_devices; DROP TABLE chat_turns; DROP TABLE chat_threads; DROP TABLE usage_runs; DROP TABLE usage_policies; DROP TABLE generation_profiles; PRAGMA user_version = 2;',
+      'DROP TABLE chat_builds; DROP TABLE mesh_audit; DROP TABLE mesh_jobs; DROP TABLE mesh_devices; DROP TABLE chat_turns; DROP TABLE chat_threads; DROP TABLE usage_runs; DROP TABLE usage_policies; DROP TABLE generation_profiles; PRAGMA user_version = 2;',
     );
   } finally {
     old.close();
   }
   await expect(initIdentityDatabase(file)).resolves.toEqual({
     previous: 2,
-    version: 5,
+    version: identitySchemaVersion,
   });
   await expect(generationProfile(file)).resolves.toMatchObject({
     id: 'local-qwen',

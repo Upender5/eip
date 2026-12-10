@@ -170,17 +170,20 @@ export function requireIdentityProject(
   token: string | undefined,
   workspace: string,
   project: string,
+  ownerOnly = false,
 ) {
   const digest = authenticate(db, token);
   const result = db
     .prepare(
-      'SELECT w.user_id AS principal ' +
+      'SELECT w.user_id AS principal, w.role ' +
         projectVisibility +
         ' AND p.workspace_id = ? AND p.id = ?',
     )
     .get(digest, identifier(workspace), identifier(project));
   if (!result || typeof result.principal !== 'string')
     throw new Error('Project is unavailable.');
+  if (ownerOnly && result.role !== 'owner')
+    throw new Error('Only workspace owners can manage builds.');
   return result.principal;
 }
 

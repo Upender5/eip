@@ -16,9 +16,10 @@ import {
   type ChatMode,
   type ChatScope,
 } from './chat-store.js';
+import { chatBuild } from './chat-build.js';
 import { localRequest, localResponseHeaders } from './dashboard-server.js';
 import { generateWithUsage } from './generation-usage.js';
-import { listIdentityProjects } from './identity-store.js';
+import { getIdentityProject, listIdentityProjects } from './identity-store.js';
 import {
   CONTEXT_TOKENS,
   MAX_PROMPT_BYTES,
@@ -37,6 +38,7 @@ export interface ChatBinding {
   workspace: string;
   project: string;
   root: string;
+  inventoryBuild?: true;
 }
 const identifier = /^[a-z0-9][a-z0-9-]{0,47}$/u;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
@@ -44,6 +46,8 @@ const bodyLimit = 8192;
 const replyByteLimit = 16 * 1024;
 const routes =
   /^\/api\/chat\/([a-z0-9-]{1,48})\/([a-z0-9-]{1,48})\/threads(?:\/([a-f0-9-]{36})(\/turns)?)?$/u;
+const buildRoutes =
+  /^\/api\/chat\/([a-z0-9-]{1,48})\/([a-z0-9-]{1,48})\/threads\/([a-f0-9-]{36})\/builds(?:\/([a-f0-9-]{36})\/(apply|rollback))?$/u;
 
 export function validateChatBindings(value: unknown): ChatBinding[] {
   if (!Array.isArray(value) || !value.length || value.length > 32)
@@ -54,7 +58,8 @@ export function validateChatBindings(value: unknown): ChatBinding[] {
   return (value as unknown[]).map((item) => {
     if (!item || typeof item !== 'object')
       throw new Error('Invalid chat repository binding.');
-    const { workspace, project, root } = item as Partial<ChatBinding>;
+    const { workspace, project, root, inventoryBuild } =
+      item as Partial<ChatBinding>;
     if (
       typeof workspace !== 'string' ||
       !identifier.test(workspace) ||
@@ -65,7 +70,11 @@ export function validateChatBindings(value: unknown): ChatBinding[] {
       /\p{Cc}/u.test(root) ||
       (process.platform === 'win32' &&
         !/^[a-z]:\\/iu.test(path.normalize(root))) ||
-      Object.keys(item).length !== 3
+      Object.keys(item).some(
+        (key) =>
+          !['workspace', 'project', 'root', 'inventoryBuild'].includes(key),
+      ) ||
+      (Object.hasOwn(item, 'inventoryBuild') && inventoryBuild !== true)
     )
       throw new Error(
         'A binding needs workspace, project, and an absolute local repository path.',
@@ -73,7 +82,12 @@ export function validateChatBindings(value: unknown): ChatBinding[] {
     const key = workspace + '/' + project;
     if (keys.has(key)) throw new Error('Duplicate chat project binding.');
     keys.add(key);
-    return { workspace, project, root };
+    return {
+      workspace,
+      project,
+      root,
+      ...(inventoryBuild && { inventoryBuild }),
+    };
   });
 }
 
@@ -92,6 +106,8 @@ function publicProblem(error: unknown) {
     return new ChatProblem(401, message);
   if (message === 'Project is unavailable.')
     return new ChatProblem(404, message);
+  if (message === 'Only workspace owners can manage builds.')
+    return new ChatProblem(403, message);
   if (
     (error instanceof Error && error.name === 'TimeoutError') ||
     /^Ollama timed out\b/u.test(message)
@@ -232,6 +248,7 @@ export async function createChatServer(
   file: string,
   bindings: ChatBinding[],
   provider: ModelProvider = ollamaModelProvider,
+  auditRoot?: string,
 ) {
   const roots = new Map(
     await Promise.all(
@@ -239,11 +256,53 @@ export async function createChatServer(
         const root = await resolveRepositoryDirectory(item.root);
         return [
           item.workspace + '/' + item.project,
-          { root, identity: await inspectUnlinkedPath(root) },
+          {
+            root,
+            inventoryBuild: item.inventoryBuild,
+            identity: await inspectUnlinkedPath(root),
+          },
         ] as const;
       }),
     ),
   );
+  const audit = auditRoot
+    ? {
+        root: path.resolve(auditRoot),
+        identity: await inspectUnlinkedPath(path.resolve(auditRoot)),
+      }
+    : undefined;
+  const within = (parent: string, child: string) => {
+    const relative = path.relative(parent, child);
+    return (
+      !path.isAbsolute(relative) &&
+      relative !== '..' &&
+      !relative.startsWith('..' + path.sep)
+    );
+  };
+  for (const binding of roots.values()) {
+    if (
+      audit &&
+      (!audit.identity.isDirectory() ||
+        within(binding.root, audit.root) ||
+        within(audit.root, binding.root))
+    )
+      throw new Error(
+        'Choose a separate existing private audit directory outside all project repositories.',
+      );
+    if (
+      binding.inventoryBuild &&
+      (!audit ||
+        [...roots.values()].some(
+          (other) =>
+            other !== binding &&
+            (within(binding.root, other.root) ||
+              within(other.root, binding.root)),
+        ))
+    )
+      throw new Error(
+        'Browser builds require an audit directory and a repository binding that does not overlap another project.',
+      );
+  }
   const assets = new Map(
     await Promise.all(
       [
@@ -313,8 +372,67 @@ export async function createChatServer(
             projects: report.projects.map((p) => ({
               ...p,
               repositoryConfigured: roots.has(p.workspace + '/' + p.id),
+              ...(p.access === 'owner' &&
+                roots.get(p.workspace + '/' + p.id)?.inventoryBuild && {
+                  inventoryBuild: true,
+                }),
             })),
           });
+        }
+        const buildMatch = buildRoutes.exec(url);
+        if (buildMatch) {
+          const [, workspace, project, thread, id, action] = buildMatch;
+          if (
+            !workspace ||
+            !identifier.test(workspace) ||
+            !project ||
+            !identifier.test(project) ||
+            !thread ||
+            !uuid.test(thread) ||
+            (id && !uuid.test(id))
+          )
+            throw new ChatProblem(404, 'Chat endpoint unavailable.');
+          if (method !== 'POST' && (method !== 'GET' || id))
+            throw new ChatProblem(405, 'Method unavailable.');
+          const access = await getIdentityProject(
+            file,
+            token,
+            workspace,
+            project,
+          );
+          if (access.access !== 'owner')
+            throw new ChatProblem(
+              403,
+              'Only workspace owners can manage builds.',
+            );
+          const binding = roots.get(workspace + '/' + project);
+          if (!binding?.inventoryBuild || !audit)
+            throw new ChatProblem(409, 'Builds are disabled for this project.');
+          if (active >= 4)
+            throw new ChatProblem(
+              429,
+              'The local chat is busy. Try again shortly.',
+            );
+          active++;
+          try {
+            const result = await chatBuild(
+              file,
+              { workspace, project, token },
+              thread,
+              binding,
+              audit,
+              {
+                method,
+                id,
+                action,
+                body: method === 'POST' ? await readJson(req) : undefined,
+              },
+              AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+            );
+            return json(res, result.status, result.body);
+          } finally {
+            active--;
+          }
         }
         const match = routes.exec(url);
         if (!match) throw new ChatProblem(404, 'Chat endpoint unavailable.');

@@ -32,4 +32,28 @@ stock check, and approved rollback on a disposable Git branch. The rollback
 restored the exact original file and a clean Git status. The CLI rejected an
 incorrect digest and an approval from an earlier Git revision. The full Windows
 quality gate passed with 300 tests and two existing symlink cases skipped.
-Browser chat request submission remains open.
+
+## Browser integration
+
+An operator enables browser builds for an individual inventory repository in
+the local chat bindings and supplies a private audit directory. A workspace
+owner can preview the supported request in their own conversation. The server
+stores the reviewed plan in SQLite and accepts only approval digests and server
+plan IDs back from the browser. Project viewers retain read-only chat access.
+The browser displays the requirements, Git revision, diff, finding and checks
+before confirmation. Rollback produces its own preview and requires a separate
+approval. Plans and receipts stay local. Chat can reopen them after a restart.
+
+Verify the browser flow alongside wrong-project, viewer, revoked-token, stale
+revision, edited-file, duplicate approval, and malformed input cases. Keep the
+existing read-only by default. Audit records and Git state can be inspected if
+the server is interrupted during an approval.
+
+Verified on Windows with the compiled CLI and Microsoft Edge. The browser
+showed the diff before the write, required a checked confirmation, applied the
+feature, and required a separate confirmation for rollback. An earlier Git
+revision was rejected, receipts survived reopening the conversation, and the
+viewer had no build controls. The HTTP tests also exercised restart recovery,
+wrong project and conversation, revoked credentials, cross-origin requests,
+bad digests, duplicate requests, and intervening file edits. The Windows
+quality gate passed with 304 tests and two existing symlink cases skipped.

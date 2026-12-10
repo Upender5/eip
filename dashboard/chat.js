@@ -16,6 +16,11 @@ let projects = [];
 let activeThread = '';
 let revision = 0;
 let running;
+let buildRunning = false;
+
+function buildEnabled() {
+  return !!projects[Number(project.value)]?.inventoryBuild;
+}
 
 function projectPath() {
   const selected = projects[Number(project.value)];
@@ -117,8 +122,134 @@ function switchView() {
   node('message').value = '';
   status.textContent = '';
   messages.replaceChildren();
+  node('builds').replaceChildren();
+  node('builds').hidden = true;
+  node('preview-build').hidden = !buildEnabled();
   showEvidence(null);
   return revision;
+}
+
+function showBuild(build, url, rolledBack) {
+  const card = page('article', undefined, 'turn');
+  card.append(
+    page('h2', build.original ? 'Rollback review' : 'Feature review'),
+    page('p', 'Git revision ' + build.revision, 'subtle'),
+  );
+  const requirements = page('ul');
+  for (const requirement of build.requirements)
+    requirements.append(page('li', requirement));
+  card.append(requirements, page('pre', build.diff, 'build-diff'));
+  for (const finding of build.findings)
+    card.append(
+      page(
+        'p',
+        `${finding.path}:${finding.line} · Threshold ${finding.before} → ${finding.after}`,
+      ),
+    );
+  const checks = page('ul');
+  for (const check of build.acceptance)
+    checks.append(
+      page(
+        'li',
+        `Quantity ${check.quantity} · expected ${check.expected}, got ${check.actual} · ${check.passed ? 'pass' : 'fail'}`,
+      ),
+    );
+  card.append(checks);
+  if (build.receipt?.detail) card.append(page('p', build.receipt.detail));
+  if (build.state === 'pending') {
+    const check = page('input');
+    check.type = 'checkbox';
+    const label = page('label');
+    label.append(
+      check,
+      ' I reviewed this diff and approve the configuration write.',
+    );
+    const apply = page(
+      'button',
+      build.original ? 'Approve rollback' : 'Approve and apply',
+    );
+    apply.type = 'button';
+    apply.disabled = true;
+    check.addEventListener('change', () => {
+      apply.disabled = !check.checked;
+    });
+    apply.addEventListener(
+      'click',
+      () =>
+        void submitBuild(url, '/' + build.id + '/apply', {
+          approval: build.approval,
+          riskApproval: build.riskApproval,
+        }),
+    );
+    card.append(label, apply);
+  } else if (build.state === 'applied') {
+    card.append(
+      page('p', build.original ? 'Rollback verified.' : 'Change verified.'),
+    );
+    if (!build.original && !rolledBack) {
+      const rollback = page('button', 'Preview rollback');
+      rollback.type = 'button';
+      rollback.addEventListener(
+        'click',
+        () => void submitBuild(url, '/' + build.id + '/rollback', {}),
+      );
+      card.append(rollback);
+    }
+  } else {
+    card.append(
+      page(
+        'p',
+        build.state === 'applying'
+          ? 'Apply started. Check the audit if the server was interrupted.'
+          : 'Plan closed. Create a fresh preview to try again.',
+      ),
+    );
+  }
+  return card;
+}
+
+async function loadBuilds(url, current) {
+  if (!buildEnabled()) return;
+  const { builds } = await (await request(url + '/builds')).json();
+  if (current !== revision) return;
+  const section = node('builds');
+  const restored = new Set(
+    builds
+      .filter((build) => build.state === 'applied')
+      .map((build) => build.original),
+  );
+  section.replaceChildren(
+    ...builds.map((build) => showBuild(build, url, restored.has(build.id))),
+  );
+  section.hidden = !builds.length;
+}
+
+async function submitBuild(url, suffix, body) {
+  if (buildRunning || running) return;
+  const current = revision;
+  buildRunning = true;
+  node('preview-build').disabled = true;
+  status.textContent = 'Working…';
+  try {
+    const result = await (
+      await request(url + '/builds' + suffix, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+    ).json();
+    if (current !== revision) return;
+    if (!suffix) node('message').value = '';
+    status.textContent =
+      result.state === 'applied'
+        ? (result.error ?? 'Approved change verified.')
+        : 'Review the diff and checks before approving.';
+  } catch (error) {
+    if (current === revision) status.textContent = error.message;
+  } finally {
+    if (current === revision) await loadBuilds(url, current).catch(() => {});
+    buildRunning = false;
+    node('preview-build').disabled = false;
+  }
 }
 
 async function listThreads(current) {
@@ -151,7 +282,11 @@ async function openThread(id) {
   activeThread = id;
   const url = projectPath() + '/' + id;
   try {
-    await Promise.all([loadThread(url, current), listThreads(current)]);
+    await Promise.all([
+      loadThread(url, current),
+      listThreads(current),
+      loadBuilds(url, current),
+    ]);
     if (current === revision) node('composer').hidden = false;
   } catch (error) {
     if (current === revision) status.textContent = error.message;
@@ -230,7 +365,7 @@ node('new-thread').addEventListener('click', async () => {
 });
 
 async function send(mode) {
-  if (!activeThread || running) return;
+  if (!activeThread || running || buildRunning) return;
   const message =
     mode === 'scan' ? 'Analyze this repository' : node('message').value.trim();
   if (!message || new TextEncoder().encode(message).byteLength > 1024) {
@@ -328,6 +463,15 @@ node('composer').addEventListener('submit', (event) => {
   void send('ask');
 });
 node('scan').addEventListener('click', () => void send('scan'));
+node('preview-build').addEventListener('click', () => {
+  if (!activeThread || !buildEnabled()) return;
+  const message = node('message').value.trim();
+  if (!message || new TextEncoder().encode(message).byteLength > 512) {
+    status.textContent = 'Enter a build request of up to 512 UTF-8 bytes.';
+    return;
+  }
+  void submitBuild(projectPath() + '/' + activeThread, '', { message });
+});
 node('cancel').addEventListener('click', () => running?.abort());
 node('logout').addEventListener('click', () => {
   switchView();

@@ -125,6 +125,16 @@ const migrations = [
     ) STRICT;
     CREATE INDEX mesh_audit_device ON mesh_audit(device_id, id);
   `,
+  `
+    CREATE TABLE chat_builds (
+      id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES chat_threads(id),
+      original_id TEXT REFERENCES chat_builds(id), root_key TEXT NOT NULL,
+      plan TEXT NOT NULL, created_at INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('pending','applying','applied','failed')),
+      receipt TEXT
+    ) STRICT;
+    CREATE INDEX chat_builds_thread ON chat_builds(thread_id, created_at);
+  `,
 ] as const;
 export const identitySchemaVersion = migrations.length;
 
@@ -337,6 +347,10 @@ export async function copyIdentityDatabase(
             UPDATE mesh_jobs SET state = 'cancelled', lease = NULL, lease_until = NULL WHERE state IN ('queued','running');
           `);
         }
+        if (restore && version >= 6)
+          snapshot.exec(
+            "UPDATE chat_builds SET state = 'failed' WHERE state IN ('pending','applying');",
+          );
         checkIntegrity(snapshot);
         return { version, integrity: 'ok', credentialsCleared };
       } finally {

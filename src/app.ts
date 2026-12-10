@@ -20,6 +20,7 @@ import { registerMeshCommand } from './mesh-command.js';
 import { registerBuildCommand } from './build-command.js';
 import { registerDesignCommand } from './design-command.js';
 import { registerExtensionsCommand } from './extensions-command.js';
+import { registerPilotCommand } from './pilot-command.js';
 import { registerKnowledgeCommand } from './knowledge-command.js';
 import { OLLAMA_TIMEOUT_MS, ollamaModelProvider } from './core/ollama.js';
 import {
@@ -488,6 +489,7 @@ export function createProgram(signal?: AbortSignal): Command {
   registerBuildCommand(program, signal);
   registerDesignCommand(program, signal);
   registerExtensionsCommand(program, signal);
+  registerPilotCommand(program, signal);
   program
     .command('quality [path]')
     .description(

@@ -93,36 +93,69 @@ export function meshInvite(
   device: string,
   now = Date.now(),
 ) {
+  return withIdentityDatabase(file, false, (db) =>
+    identityTransaction(db, () =>
+      inviteMeshDevice(db, workspace, project, device, now),
+    ),
+  );
+}
+
+function deviceAllowsWork(db: DatabaseSync, device: string, now: number) {
+  return !db
+    .prepare(
+      `SELECT 1 FROM private_pilots p WHERE p.device_id = ? AND (
+    p.enabled = 0 OR p.expires_at <= ? OR NOT EXISTS (
+      SELECT 1 FROM project_memberships g WHERE g.workspace_id = p.workspace_id AND g.project_id = p.project_id AND g.user_id = p.participant
+    ))`,
+    )
+    .get(device, now);
+}
+
+export function inviteMeshDevice(
+  db: DatabaseSync,
+  workspace: string,
+  project: string,
+  device: string,
+  now: number,
+) {
+  if (!deviceAllowsWork(db, device, now))
+    throw new Error('The device has no active pilot approval.');
+  const pilot = db
+    .prepare(
+      'SELECT workspace_id, project_id FROM private_pilots WHERE device_id = ?',
+    )
+    .get(device);
+  if (
+    pilot &&
+    (pilot.workspace_id !== workspace || pilot.project_id !== project)
+  )
+    throw new Error('The device is reserved for another project.');
   const code = secret();
   const expiresAt = now + invitationLifetime;
-  return withIdentityDatabase(file, false, (db) =>
-    identityTransaction(db, () => {
-      const inserted = db
-        .prepare(
-          `
+  const inserted = db
+    .prepare(
+      `
       INSERT INTO mesh_devices VALUES (?, ?, ?, 'invited', ?, ?, NULL)
       ON CONFLICT(id) DO UPDATE SET state = 'invited', invitation = excluded.invitation,
         invite_until = excluded.invite_until
       WHERE mesh_devices.workspace_id = excluded.workspace_id AND mesh_devices.project_id = excluded.project_id
         AND (state = 'revoked' OR (state = 'invited' AND invite_until <= ?))
     `,
-        )
-        .run(
-          identifier(device),
-          identifier(workspace),
-          identifier(project),
-          digest(code),
-          expiresAt,
-          now,
-        );
-      if (inserted.changes !== 1)
-        throw new Error(
-          'Device already registered. Revoke it before rotating its credential.',
-        );
-      auditDevice(db, device, 'invited', now);
-      return { device, code, expiresAt };
-    }),
-  );
+    )
+    .run(
+      identifier(device),
+      identifier(workspace),
+      identifier(project),
+      digest(code),
+      expiresAt,
+      now,
+    );
+  if (inserted.changes !== 1)
+    throw new Error(
+      'Device already registered. Revoke it before rotating its credential.',
+    );
+  auditDevice(db, device, 'invited', now);
+  return { device, code, expiresAt };
 }
 
 export function meshPair(file: string, code: string, now = Date.now()) {
@@ -140,7 +173,10 @@ export function meshPair(file: string, code: string, now = Date.now()) {
     `,
         )
         .get(digest(credential), digest(code), now);
-      if (typeof paired?.device !== 'string')
+      if (
+        typeof paired?.device !== 'string' ||
+        !deviceAllowsWork(db, paired.device, now)
+      )
         throw new MeshRequestError(
           403,
           'Invitation expired, already used, or revoked.',
@@ -153,27 +189,33 @@ export function meshPair(file: string, code: string, now = Date.now()) {
 
 export function meshRevoke(file: string, device: string) {
   return withIdentityDatabase(file, false, (db) =>
-    identityTransaction(db, () => {
-      const changed = db
-        .prepare(
-          `
+    identityTransaction(db, () => revokeMeshDevice(db, device, Date.now())),
+  );
+}
+
+export function revokeMeshDevice(
+  db: DatabaseSync,
+  device: string,
+  now: number,
+) {
+  const changed = db
+    .prepare(
+      `
       UPDATE mesh_devices SET state = 'revoked', invitation = NULL, invite_until = NULL, credential = NULL WHERE id = ?
     `,
-        )
-        .run(identifier(device));
-      if (changed.changes !== 1) throw new Error('Device was not found.');
-      auditDevice(db, device, 'revoked', Date.now());
-      const { changes } = db
-        .prepare(
-          `
+    )
+    .run(identifier(device));
+  if (changed.changes !== 1) throw new Error('Device was not found.');
+  auditDevice(db, device, 'revoked', now);
+  const { changes } = db
+    .prepare(
+      `
       UPDATE mesh_jobs SET state = 'cancelled', lease = NULL, lease_until = NULL
       WHERE device_id = ? AND state IN ('queued','running')
     `,
-        )
-        .run(device);
-      return { device, cancelled: changes };
-    }),
-  );
+    )
+    .run(device);
+  return { device, cancelled: changes };
 }
 
 export function meshQueue(
@@ -191,7 +233,10 @@ export function meshQueue(
           `SELECT id FROM mesh_devices WHERE id = ? AND workspace_id = ? AND project_id = ? AND state = 'paired'`,
         )
         .get(identifier(device), identifier(workspace), identifier(project));
-      if (!paired) throw new Error('No paired device in the selected project.');
+      if (!paired || !deviceAllowsWork(db, device, now))
+        throw new Error(
+          'No paired device with active access in the selected project.',
+        );
       settleExpired(db, device, now);
       const limit = db
         .prepare(
@@ -208,14 +253,15 @@ export function meshQueue(
   );
 }
 
-function pairedDevice(db: DatabaseSync, credential: string) {
+function pairedDevice(db: DatabaseSync, credential: string, now: number) {
   if (validMeshSecret(credential)) {
     const row = db
       .prepare(
         `SELECT id FROM mesh_devices WHERE credential = ? AND state = 'paired'`,
       )
       .get(digest(credential));
-    if (typeof row?.id === 'string') return row.id;
+    if (typeof row?.id === 'string' && deviceAllowsWork(db, row.id, now))
+      return row.id;
   }
   throw new MeshRequestError(403, 'Worker credential is invalid or revoked.');
 }
@@ -232,7 +278,7 @@ function settleExpired(db: DatabaseSync, device: string, now: number) {
 export function meshClaim(file: string, credential: string, now = Date.now()) {
   return withIdentityDatabase(file, false, (db) =>
     identityTransaction(db, () => {
-      const device = pairedDevice(db, credential);
+      const device = pairedDevice(db, credential, now);
       settleExpired(db, device, now);
       const running = db
         .prepare(
@@ -264,7 +310,7 @@ export function meshResult(
 ) {
   return withIdentityDatabase(file, false, (db) =>
     identityTransaction(db, () => {
-      const device = pairedDevice(db, credential);
+      const device = pairedDevice(db, credential, now);
       const result = db
         .prepare(
           `

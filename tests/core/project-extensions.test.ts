@@ -452,12 +452,12 @@ describe('Stage 18 extension authorization and lifecycle', () => {
   it('migrates schema 6 locally and disables active grants on database restore', async () => {
     await withIdentityDatabase(file, false, (db) =>
       db.exec(
-        'DROP TABLE extension_events; DROP TABLE project_extensions; PRAGMA user_version = 6;',
+        'DROP TABLE pilot_events; DROP TABLE private_pilots; DROP TABLE extension_events; DROP TABLE project_extensions; PRAGMA user_version = 6;',
       ),
     );
     await expect(initIdentityDatabase(file)).resolves.toEqual({
       previous: 6,
-      version: 7,
+      version: 8,
     });
     await install(v2);
     const restored = path.join(root, 'restored.sqlite');

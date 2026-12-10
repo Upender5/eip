@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "workflow": "inventory-threshold-review",
+  "participant": "analyst",
+  "device": "pilot-worker",
+  "dataClass": "synthetic",
+  "durationMinutes": 30
+}

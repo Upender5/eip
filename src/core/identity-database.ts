@@ -154,6 +154,26 @@ const migrations = [
     ) STRICT;
     CREATE INDEX extension_events_project ON extension_events(workspace_id, project_id, id);
   `,
+  `
+    CREATE TABLE private_pilots (
+      workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      participant TEXT NOT NULL, device_id TEXT NOT NULL UNIQUE,
+      root TEXT NOT NULL, root_key TEXT NOT NULL,
+      data_class TEXT NOT NULL CHECK (data_class IN ('synthetic','sanitized')),
+      revision INTEGER NOT NULL, approved_by TEXT NOT NULL REFERENCES users(id),
+      approved_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+      enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
+      PRIMARY KEY (workspace_id, project_id),
+      FOREIGN KEY (workspace_id, project_id) REFERENCES projects(workspace_id, id),
+      FOREIGN KEY (workspace_id, participant) REFERENCES workspace_memberships(workspace_id, user_id)
+    ) STRICT;
+    CREATE TABLE pilot_events (
+      id INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      actor TEXT REFERENCES users(id), event TEXT NOT NULL, created_at INTEGER NOT NULL,
+      FOREIGN KEY (workspace_id, project_id) REFERENCES private_pilots(workspace_id, project_id)
+    ) STRICT;
+    CREATE INDEX pilot_events_project ON pilot_events(workspace_id, project_id, id);
+  `,
 ] as const;
 export const identitySchemaVersion = migrations.length;
 
@@ -382,6 +402,17 @@ export async function copyIdentityDatabase(
           snapshot.exec(`
             UPDATE project_extensions SET enabled = 0, revision = revision + 1, run_id = NULL, run_until = NULL;
           `);
+        }
+        if (restore && version >= 8) {
+          snapshot
+            .prepare(
+              `INSERT INTO pilot_events (workspace_id, project_id, event, created_at)
+            SELECT workspace_id, project_id, 'restore-disabled', ? FROM private_pilots WHERE enabled = 1`,
+            )
+            .run(Date.now());
+          snapshot.exec(
+            'UPDATE private_pilots SET enabled = 0, revision = revision + 1;',
+          );
         }
         checkIntegrity(snapshot);
         return { version, integrity: 'ok', credentialsCleared };

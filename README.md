@@ -16,6 +16,13 @@ local orchestration and a local dashboard. Engineering knowledge and GitHub acce
 See the [project handoff](docs/PROJECT_HANDOFF.md) for the current baseline
 and the original audit records.
 
+## Stage 20 industry workflow and private pilot
+
+Run the synthetic inventory rehearsal to verify scoped owner approval, a
+paired worker, a read-only industry workflow, restore, and revocation. Follow
+the [private pilot walkthrough](docs/PRIVATE_PILOT_SETUP.md) for local checks
+and the owner sign-off needed for a real pilot.
+
 ## Stage 19 dashboard maintenance and modernization
 
 The dashboard validates configuration paths at startup and accepts both
@@ -57,7 +64,7 @@ Use the left rail to show or hide conversations or start a new one. Open
 actions. Press Enter to send or Shift+Enter to add a line break.
 
 Run the browser chat with an existing Stage 12 demo project or create one
-using the instructions below. The current database schema version is `7`.
+using the instructions below. The current database schema version is `8`.
 Back up an older database before upgrading it with `identity init`.
 For the first check, bind a disposable repository and use synthetic
 messages. The local database intentionally saves chat history.
@@ -99,7 +106,7 @@ Use the governed `usage` commands when project access and token budgets
 should apply. Complete the disposable Stage 12 setup below to create
 `$db`, `alpha/inventory`, and Bob's project grant. Upgrade an older
 database with `identity init` after taking a backup. The current schema
-version is `7`.
+version is `8`.
 
 ```powershell
 npm.cmd run build
@@ -165,7 +172,7 @@ node dist/cli.js identity --db $db project-add beta inventory 'Private inventory
 node dist/cli.js identity --db $db project-grant alpha inventory bob
 ```
 
-Expect schema version `7` and integrity `ok`. Capture a temporary
+Expect schema version `8` and integrity `ok`. Capture a temporary
 test token without printing it. The second lookup below must exit
 `1` with `Project is unavailable`.
 

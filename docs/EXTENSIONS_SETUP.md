@@ -11,7 +11,7 @@ network service, marketplace account, or additional package.
 
 Run the following in VS Code PowerShell. This example creates its own temporary
 database and two disposable repositories. Before upgrading an existing local
-database to schema `7`, take a private backup with `identity --db <db> backup
+database to the current schema, take a private backup with `identity --db <db> backup
 <new-sqlite-file>` and then run `identity --db <db> init`.
 
 ```powershell

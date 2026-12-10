@@ -27,6 +27,7 @@ program.hook('preAction', (_program, command) => {
       'build',
       'design',
       'extensions',
+      'pilot',
     ].includes(command.parent?.name() ?? '')
   )
     process.once('SIGINT', interrupt);

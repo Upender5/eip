@@ -38,6 +38,14 @@ it('rejects bad version, path, roles, grants and duplicate dashboard credentials
       projects: [{ ...project, root: '../outside' }],
     }),
   ).toThrow(/absolute/);
+  for (const field of ['root', 'workflow', 'requirements']) {
+    expect(() =>
+      validateDashboardConfig({
+        ...base,
+        projects: [{ ...project, [field]: `${root}\r\ninvalid` }],
+      }),
+    ).toThrow(/without control characters/);
+  }
   expect(() =>
     validateDashboardConfig({ ...base, users: [{ ...user, role: 'admin' }] }),
   ).toThrow(/role/);

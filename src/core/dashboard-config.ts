@@ -48,12 +48,12 @@ function identifier(value: unknown): string {
 function absolutePath(value: unknown): string {
   if (
     typeof value !== 'string' ||
-    value.includes('\0') ||
+    /\p{Cc}/u.test(value) ||
     value.length > 1024 ||
     !path.isAbsolute(value)
   )
     throw new Error(
-      'Dashboard projects and reports require absolute local paths.',
+      'Dashboard projects and reports require absolute local paths without control characters.',
     );
   const normalized = path.normalize(value);
   if (process.platform === 'win32' && !/^[a-z]:\\/iu.test(normalized))

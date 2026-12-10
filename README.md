@@ -31,6 +31,10 @@ and repository paths local. Start with the [Windows mesh walkthrough](docs/MESH_
 
 ## Stage 14 project chat
 
+Use the left rail to show or hide conversations or start a new one. Open
+**Evidence** when you need repository details and **Tools** for repository
+actions. Press Enter to send or Shift+Enter to add a line break.
+
 Run the browser chat with an existing Stage 12 demo project or create one
 using the instructions below. The current database schema version is `6`.
 Back up an older database before upgrading it with `identity init`.
@@ -54,7 +58,7 @@ node dist/cli.js chat serve --db $db --bindings $bindings
 
 Open [the local chat](http://127.0.0.1:4180), sign in with the temporary
 token, select `alpha / Inventory` and create a conversation. Use
-**Analyze repository** to check the file count and Node.js manifest
+**Tools → Analyze repository** to check the file count and Node.js manifest
 evidence even when Ollama is offline. With Ollama running and
 `qwen3.5:2b` installed, type **Reply with exactly EIP_OK** and choose
 **Send**. You can stop a pending reply. Restart the chat server, sign

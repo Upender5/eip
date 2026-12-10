@@ -1,4 +1,4 @@
-/* global document, fetch, AbortController, TextDecoderStream, TextEncoder, crypto */
+/* global document, fetch, AbortController, TextDecoderStream, TextEncoder, crypto, matchMedia */
 
 const node = (id) => document.getElementById(id);
 const page = (tag, text, className) => {
@@ -11,12 +11,105 @@ const project = node('project');
 const status = node('chat-status');
 const messages = node('conversation');
 const evidencePanel = node('evidence');
+const transcript = node('transcript');
+const narrowLayout = matchMedia('(max-width: 850px)');
 let token = '';
 let projects = [];
 let activeThread = '';
 let revision = 0;
 let running;
 let buildRunning = false;
+
+function panel(name, open, focus = false) {
+  const history = name === 'history';
+  const drawer = node(name + '-panel');
+  const controls = history
+    ? ['toggle-history']
+    : ['rail-evidence', 'toggle-evidence'];
+  if (open && narrowLayout.matches)
+    panel(history ? 'evidence' : 'history', false);
+  drawer.hidden = !open;
+  for (const id of controls) {
+    const button = node(id);
+    const label =
+      (open ? 'Hide ' : 'Show ') +
+      (history ? 'conversations' : 'repository evidence');
+    button.setAttribute('aria-expanded', String(open));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  }
+  const overlay =
+    narrowLayout.matches &&
+    (!node('history-panel').hidden || !node('evidence-panel').hidden);
+  node('panel-scrim').hidden = !overlay;
+  document.querySelector('.chat-lane').inert = overlay;
+  document.querySelector('.chat-header').inert = overlay;
+  if (focus) node(open ? 'close-' + name : controls[0]).focus();
+}
+
+function closeOverlay() {
+  if (!node('panel-scrim').hidden)
+    panel(node('history-panel').hidden ? 'evidence' : 'history', false, true);
+}
+
+for (const [id, name] of [
+  ['toggle-history', 'history'],
+  ['toggle-evidence', 'evidence'],
+  ['rail-evidence', 'evidence'],
+])
+  node(id).addEventListener('click', () =>
+    panel(name, node(name + '-panel').hidden, true),
+  );
+node('close-history').addEventListener('click', () =>
+  panel('history', false, true),
+);
+node('close-evidence').addEventListener('click', () =>
+  panel('evidence', false, true),
+);
+node('panel-scrim').addEventListener('click', closeOverlay);
+node('rail-new').addEventListener('click', () => node('new-thread').click());
+narrowLayout.addEventListener('change', () => {
+  if (
+    narrowLayout.matches &&
+    !node('history-panel').hidden &&
+    !node('evidence-panel').hidden
+  )
+    panel('history', false);
+  else panel('evidence', !node('evidence-panel').hidden);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  if (node('tools').open) {
+    node('tools').open = false;
+    node('tools').querySelector('summary').focus();
+  } else closeOverlay();
+});
+document.addEventListener('click', (event) => {
+  const tools = node('tools');
+  if (tools.open && !tools.contains(event.target)) tools.open = false;
+});
+
+function atLatest() {
+  return (
+    transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop <
+    56
+  );
+}
+
+function toLatest() {
+  transcript.scrollTop = transcript.scrollHeight;
+}
+
+function formatReply(target, text) {
+  target.replaceChildren();
+  for (const part of text.split(/(\*\*[^*\r\n]+\*\*|`[^`\r\n]+`)/u)) {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4)
+      target.append(page('strong', part.slice(2, -2)));
+    else if (part.startsWith('`') && part.endsWith('`') && part.length > 2)
+      target.append(page('code', part.slice(1, -1)));
+    else target.append(document.createTextNode(part));
+  }
+}
 
 function buildEnabled() {
   return !!projects[Number(project.value)]?.inventoryBuild;
@@ -82,9 +175,12 @@ function showEvidence(evidence) {
 }
 
 function addTurn(turn) {
-  const article = page('article', undefined, 'turn');
+  const article = page('article', undefined, 'turn message-turn');
   const question = page('p', turn.message, 'question');
-  const answer = page('p', turn.answer ?? '', 'response');
+  question.setAttribute('aria-label', 'Your message');
+  const assistant = page('div', undefined, 'assistant');
+  const answer = page('p', undefined, 'response');
+  formatReply(answer, turn.answer ?? '');
   const detail = page(
     'p',
     turn.detail ??
@@ -99,12 +195,16 @@ function addTurn(turn) {
               : ''),
     'subtle',
   );
-  article.append(question, answer, detail);
+  assistant.append(page('span', 'EIP', 'assistant-name'), answer, detail);
+  article.append(question, assistant);
   if (turn.evidence) {
-    const button = page('button', 'Show evidence');
+    const button = page('button', 'Show evidence', 'evidence-link');
     button.type = 'button';
-    button.addEventListener('click', () => showEvidence(turn.evidence));
-    article.append(button);
+    button.addEventListener('click', () => {
+      showEvidence(turn.evidence);
+      panel('evidence', true, true);
+    });
+    assistant.append(button);
   }
   messages.append(article);
   return { answer, detail };
@@ -119,6 +219,8 @@ function switchView() {
     !projects[Number(project.value)]?.repositoryConfigured;
   node('cancel').hidden = true;
   node('composer').hidden = true;
+  node('tools').open = false;
+  node('empty-chat').hidden = true;
   node('message').value = '';
   status.textContent = '';
   messages.replaceChildren();
@@ -130,7 +232,7 @@ function switchView() {
 }
 
 function showBuild(build, url, rolledBack) {
-  const card = page('article', undefined, 'turn');
+  const card = page('article', undefined, 'turn build-card');
   card.append(
     page('h2', build.original ? 'Rollback review' : 'Feature review'),
     page('p', 'Git revision ' + build.revision, 'subtle'),
@@ -247,6 +349,10 @@ async function submitBuild(url, suffix, body) {
     if (current === revision) status.textContent = error.message;
   } finally {
     if (current === revision) await loadBuilds(url, current).catch(() => {});
+    if (current === revision && !node('builds').hidden) {
+      node('empty-chat').hidden = true;
+      toLatest();
+    }
     buildRunning = false;
     node('preview-build').disabled = false;
   }
@@ -268,13 +374,14 @@ async function listThreads(current) {
   }
 }
 
-async function loadThread(url, current) {
+async function loadThread(url, current, follow = true) {
   const thread = await (await request(url)).json();
   if (current !== revision) return;
   node('thread-title').textContent = thread.title;
   messages.replaceChildren();
   for (const turn of thread.turns) addTurn(turn);
   showEvidence(thread.turns.findLast((turn) => turn.evidence)?.evidence);
+  if (follow) toLatest();
 }
 
 async function openThread(id) {
@@ -287,7 +394,14 @@ async function openThread(id) {
       listThreads(current),
       loadBuilds(url, current),
     ]);
-    if (current === revision) node('composer').hidden = false;
+    if (current === revision) {
+      node('composer').hidden = false;
+      node('empty-chat').hidden =
+        !!messages.children.length || !node('builds').hidden;
+      if (narrowLayout.matches) panel('history', false);
+      toLatest();
+      node('message').focus({ preventScroll: true });
+    }
   } catch (error) {
     if (current === revision) status.textContent = error.message;
   }
@@ -301,8 +415,10 @@ async function openProject() {
     ? selected.workspace + ' / ' + selected.name
     : '';
   node('new-thread').disabled = !selected;
+  node('rail-new').disabled = !selected;
   node('include-evidence').disabled = !selected?.repositoryConfigured;
   node('include-evidence').checked = false;
+  node('evidence-active').hidden = true;
   node('thread-title').textContent = 'Project chat';
   status.textContent = selected
     ? 'Open a conversation or start a new one.'
@@ -334,9 +450,12 @@ node('sign-in-form').addEventListener('submit', async (event) => {
     node('sign-in').hidden = true;
     node('workspace').hidden = false;
     node('chat').hidden = false;
+    for (const id of ['toggle-history', 'rail-new', 'rail-evidence'])
+      node(id).hidden = false;
+    panel('history', !narrowLayout.matches);
     node('login-status').textContent = '';
     await openProject();
-    project.focus();
+    node(narrowLayout.matches ? 'rail-new' : 'project').focus();
   } catch (error) {
     token = '';
     node('login-status').textContent = error.message;
@@ -352,6 +471,7 @@ node('new-thread').addEventListener('click', async () => {
   const current = revision;
   const button = node('new-thread');
   button.disabled = true;
+  node('rail-new').disabled = true;
   try {
     const thread = await (
       await request(projectPath(), { method: 'POST', body: '{}' })
@@ -361,6 +481,7 @@ node('new-thread').addEventListener('click', async () => {
     if (current === revision) status.textContent = error.message;
   } finally {
     button.disabled = !projectPath();
+    node('rail-new').disabled = button.disabled;
   }
 });
 
@@ -413,12 +534,16 @@ async function send(mode) {
           if (entry.type === 'started') {
             accepted = true;
             turn = addTurn({ message, status: 'running' });
+            node('empty-chat').hidden = true;
+            toLatest();
             if (mode === 'ask') node('message').value = '';
           } else if (entry.type === 'evidence') showEvidence(entry.evidence);
-          else if (entry.type === 'delta' && turn)
+          else if (entry.type === 'delta' && turn) {
+            const follow = atLatest();
             turn.answer.textContent += entry.text;
-          else if (entry.type === 'done' && turn) {
-            turn.answer.textContent = entry.answer;
+            if (follow) toLatest();
+          } else if (entry.type === 'done' && turn) {
+            formatReply(turn.answer, entry.answer);
             turn.detail.textContent = entry.detail ?? '';
             status.textContent = entry.usage
               ? entry.usage.chargedTokens + ' tokens used'
@@ -444,9 +569,10 @@ async function send(mode) {
         : error.message;
   } finally {
     if (current === revision && accepted) {
-      await Promise.all([loadThread(url, current), listThreads(current)]).catch(
-        () => {},
-      );
+      await Promise.all([
+        loadThread(url, current, atLatest()),
+        listThreads(current),
+      ]).catch(() => {});
     }
     if (current === revision) {
       running = undefined;
@@ -460,9 +586,22 @@ async function send(mode) {
 
 node('composer').addEventListener('submit', (event) => {
   event.preventDefault();
+  node('tools').open = false;
   void send('ask');
 });
-node('scan').addEventListener('click', () => void send('scan'));
+node('scan').addEventListener('click', () => {
+  node('tools').open = false;
+  void send('scan');
+});
+node('message').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    node('composer').requestSubmit();
+  }
+});
+node('include-evidence').addEventListener('change', () => {
+  node('evidence-active').hidden = !node('include-evidence').checked;
+});
 node('preview-build').addEventListener('click', () => {
   if (!activeThread || !buildEnabled()) return;
   const message = node('message').value.trim();
@@ -470,6 +609,7 @@ node('preview-build').addEventListener('click', () => {
     status.textContent = 'Enter a build request of up to 512 UTF-8 bytes.';
     return;
   }
+  node('tools').open = false;
   void submitBuild(projectPath() + '/' + activeThread, '', { message });
 });
 node('cancel').addEventListener('click', () => running?.abort());
@@ -482,6 +622,10 @@ node('logout').addEventListener('click', () => {
   node('threads').replaceChildren();
   node('workspace').hidden = true;
   node('chat').hidden = true;
+  panel('history', false);
+  panel('evidence', false);
+  for (const id of ['toggle-history', 'rail-new', 'rail-evidence'])
+    node(id).hidden = true;
   node('sign-in').hidden = false;
   node('token').focus();
 });

@@ -33,7 +33,7 @@ node dist/cli.js chat serve --db $db --bindings $bindings --build-audit $auditDi
 
 1. Open [local project chat](http://127.0.0.1:4180/), sign in with the owner
    token, select **Inventory**, and click **New conversation**.
-2. Type `Set low stock threshold to 8` and click **Preview build**. Confirm the
+2. Type `Set low stock threshold to 8` and choose **Tools → Preview build**. Confirm the
    Git revision, the change from `5` to `8`, and three passing checks for
    quantities `7`, `8`, and `9`. The settings file still contains `5`.
 3. Tick the approval checkbox and click **Approve and apply**. Expect
@@ -49,7 +49,7 @@ node dist/cli.js chat serve --db $db --bindings $bindings --build-audit $auditDi
 
 ### Browser denial checks
 
-- Enter `Set low stock threshold to 0` and click **Preview build**. Expect a
+- Enter `Set low stock threshold to 0` and choose **Tools → Preview build**. Expect a
   validation message and unchanged settings.
 - Preview a valid change but leave the review checkbox clear. The approval
   button stays disabled. To test a stale plan, preview first, make an empty

@@ -8,10 +8,61 @@
     <script src="/chat.js" type="module"></script>
   </head>
   <body>
-    <aside class="sidebar">
+    <div class="rail" aria-label="Workspace controls">
+      <span class="rail-mark" aria-label="EIP">E</span>
+      <button
+        id="toggle-history"
+        type="button"
+        aria-controls="history-panel"
+        aria-expanded="false"
+        title="Show conversations"
+        hidden
+      >
+        <span aria-hidden="true">▤</span>
+      </button>
+      <button
+        id="rail-new"
+        type="button"
+        title="New conversation"
+        aria-label="New conversation"
+        hidden
+      >
+        <span aria-hidden="true">+</span>
+      </button>
+      <button
+        id="rail-evidence"
+        type="button"
+        aria-controls="evidence-panel"
+        aria-expanded="false"
+        title="Show repository evidence"
+        hidden
+      >
+        <span aria-hidden="true">◫</span>
+      </button>
+    </div>
+    <button
+      id="panel-scrim"
+      type="button"
+      aria-label="Close side panel"
+      hidden
+    ></button>
+    <aside
+      id="history-panel"
+      class="sidebar"
+      aria-labelledby="history-title"
+      hidden
+    >
       <div class="brand">
-        <span aria-hidden="true">E</span>
-        <div><strong>EIP Workspace</strong><small>Local controller</small></div>
+        <strong id="history-title">Workspace</strong>
+        <button
+          id="close-history"
+          class="icon-button"
+          type="button"
+          aria-label="Hide conversations"
+          title="Hide conversations"
+        >
+          ×
+        </button>
       </div>
       <section id="workspace" hidden>
         <label for="project">Project</label>
@@ -46,41 +97,97 @@
         <p id="login-status" role="status"></p>
       </section>
       <section id="chat" hidden>
-        <header>
-          <p id="project-name" class="subtle"></p>
-          <h1 id="thread-title">Project chat</h1>
+        <header class="chat-header">
+          <div class="header-title">
+            <p id="project-name" class="subtle"></p>
+            <h1 id="thread-title">Project chat</h1>
+          </div>
+          <button
+            id="toggle-evidence"
+            type="button"
+            aria-controls="evidence-panel"
+            aria-expanded="false"
+          >
+            Evidence
+          </button>
         </header>
         <div class="work">
-          <div>
-            <div id="conversation" aria-label="Conversation"></div>
-            <section id="builds" aria-label="Feature builds" hidden></section>
-            <form id="composer" hidden>
-              <label for="message">Message</label>
-              <textarea
-                id="message"
-                rows="3"
-                maxlength="1024"
-                placeholder="Ask about your project"
-              ></textarea>
-              <div class="compose-controls">
-                <label class="evidence-toggle"
-                  ><input type="checkbox" id="include-evidence" /> Include
-                  repository evidence</label
-                >
-                <div class="row">
-                  <button id="scan" type="button">Analyze repository</button>
-                  <button id="preview-build" type="button" hidden>
-                    Preview build
-                  </button>
-                  <button id="send" class="primary" type="submit">Send</button>
-                  <button id="cancel" type="button" hidden>Stop</button>
-                </div>
+          <div class="chat-lane">
+            <div
+              id="transcript"
+              class="transcript"
+              tabindex="0"
+              aria-label="Conversation transcript"
+            >
+              <div class="chat-column">
+                <p id="empty-chat" class="empty-chat" hidden>
+                  Ask a question or choose a repository action from Tools.
+                </p>
+                <div id="conversation" aria-label="Conversation"></div>
+                <section
+                  id="builds"
+                  aria-label="Feature builds"
+                  hidden
+                ></section>
               </div>
-            </form>
-            <p id="chat-status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="composer-area">
+              <form id="composer" hidden>
+                <label class="sr-only" for="message">Message</label>
+                <textarea
+                  id="message"
+                  rows="2"
+                  maxlength="1024"
+                  placeholder="Ask about your project"
+                ></textarea>
+                <div class="compose-controls">
+                  <details id="tools" class="tools">
+                    <summary>Tools</summary>
+                    <div class="tools-panel">
+                      <button id="scan" type="button">
+                        Analyze repository
+                      </button>
+                      <button id="preview-build" type="button" hidden>
+                        Preview build
+                      </button>
+                      <label class="evidence-toggle"
+                        ><input type="checkbox" id="include-evidence" /> Include
+                        repository evidence</label
+                      >
+                    </div>
+                  </details>
+                  <span id="evidence-active" class="subtle" hidden
+                    >Evidence included</span
+                  >
+                  <div class="row">
+                    <button id="send" class="primary" type="submit">
+                      Send
+                    </button>
+                    <button id="cancel" type="button" hidden>Stop</button>
+                  </div>
+                </div>
+              </form>
+              <p id="chat-status" role="status" aria-live="polite"></p>
+            </div>
           </div>
-          <aside class="inspector" aria-labelledby="evidence-title">
-            <h2 id="evidence-title">Repository evidence</h2>
+          <aside
+            id="evidence-panel"
+            class="inspector"
+            aria-labelledby="evidence-title"
+            hidden
+          >
+            <div class="panel-heading">
+              <h2 id="evidence-title">Repository evidence</h2>
+              <button
+                id="close-evidence"
+                class="icon-button"
+                type="button"
+                aria-label="Hide repository evidence"
+                title="Hide repository evidence"
+              >
+                ×
+              </button>
+            </div>
             <div id="evidence"></div>
           </aside>
         </div>

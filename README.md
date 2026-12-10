@@ -16,6 +16,13 @@ local orchestration and a local dashboard. Engineering knowledge and GitHub acce
 See the [project handoff](docs/PROJECT_HANDOFF.md) for the current baseline
 and the original audit records.
 
+## Stage 17 system design and architecture
+
+Use `design inspect` to review goals, trust boundaries, interfaces, storage,
+and architecture decisions. Use `design review` to verify one requirement
+against a reviewed Stage 16 plan and its current Git snapshot. Follow the
+[Windows system design walkthrough](docs/SYSTEM_DESIGN_SETUP.md).
+
 ## Stage 16 approved feature build
 
 Preview and review a small inventory feature from the browser chat or CLI.

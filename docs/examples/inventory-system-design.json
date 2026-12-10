@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "title": "Local inventory threshold review",
+  "goals": [
+    {
+      "id": "inventory-policy",
+      "statement": "Let an inventory operator adjust the point at which stock is flagged for attention."
+    }
+  ],
+  "constraints": [
+    "Keep the project, plan and audit evidence local.",
+    "Use existing local services without adding a recurring hosting cost.",
+    "Require explicit approval of the exact diff before updating the tracked settings file."
+  ],
+  "assumptions": [
+    "The first project uses one inventory policy and a committed Git feature branch."
+  ],
+  "questions": [
+    "Should a future inventory project support a separate threshold per SKU?"
+  ],
+  "requirements": [
+    {
+      "id": "low-stock-boundary",
+      "goal": "inventory-policy",
+      "statement": "After changing the threshold to eight, classify seven and eight as low and nine as normal."
+    }
+  ],
+  "zones": [
+    {
+      "id": "operator-device",
+      "boundary": "An operator reviews the diff and initiates approval."
+    },
+    {
+      "id": "local-controller",
+      "boundary": "The loopback server checks the project owner, conversation, and approval."
+    },
+    {
+      "id": "project-filesystem",
+      "boundary": "Only the explicitly bound local repository is eligible for inventory changes."
+    }
+  ],
+  "components": [
+    {
+      "id": "browser",
+      "zone": "operator-device",
+      "responsibility": "Capture the request and show the preview and approval controls."
+    },
+    {
+      "id": "chat-service",
+      "zone": "local-controller",
+      "responsibility": "Authorize requests and prepare or apply the exact single-file plan."
+    },
+    {
+      "id": "controller-db",
+      "zone": "local-controller",
+      "responsibility": "Store the conversation-scoped plan and receipt."
+    },
+    {
+      "id": "project-settings",
+      "zone": "project-filesystem",
+      "responsibility": "Hold the tracked stock threshold consumed by the stock rule."
+    }
+  ],
+  "interfaces": [
+    {
+      "id": "preview-build",
+      "from": "browser",
+      "to": "chat-service",
+      "operation": "POST /api/chat/{workspace}/{project}/threads/{thread}/builds",
+      "request": "JSON object containing a threshold request message.",
+      "response": "Plan ID, requirements, revision, diff, findings, and acceptance checks.",
+      "control": "Loopback and same-origin policy, owner token, and conversation ownership."
+    },
+    {
+      "id": "approve-build",
+      "from": "browser",
+      "to": "chat-service",
+      "operation": "POST /api/chat/{workspace}/{project}/threads/{thread}/builds/{plan}/apply",
+      "request": "The exact plan and configuration-write approval digests.",
+      "response": "A verified receipt or a denial with the plan state.",
+      "control": "Owner and conversation scope plus exact digest verification."
+    },
+    {
+      "id": "persist-review",
+      "from": "chat-service",
+      "to": "controller-db",
+      "operation": "Persist the reviewed plan and write receipt.",
+      "request": "Conversation ID, server plan ID, bounded reviewed change, and state.",
+      "response": "The durable review and execution state.",
+      "control": null
+    },
+    {
+      "id": "inventory-settings-access",
+      "from": "chat-service",
+      "to": "project-settings",
+      "operation": "Read the tracked policy and replace it after exact approval.",
+      "request": "The explicitly bound project and expected before and after bytes.",
+      "response": "Current setting for preview or verified bytes for approved writes.",
+      "control": "Reject linked paths, protected branches, stale Git revisions, and stale file bytes."
+    }
+  ],
+  "schemas": [
+    {
+      "id": "inventory-settings",
+      "component": "project-settings",
+      "fields": [
+        {
+          "id": "low-stock-threshold",
+          "type": "JSON integer lowStockThreshold",
+          "rule": "Use a whole number between 1 and 9999."
+        }
+      ]
+    },
+    {
+      "id": "chat-build-record",
+      "component": "controller-db",
+      "fields": [
+        {
+          "id": "thread-id",
+          "type": "Conversation identifier",
+          "rule": "Scope plans to their owning conversation."
+        },
+        {
+          "id": "plan",
+          "type": "Bounded JSON text",
+          "rule": "Store the exact plan before accepting approval."
+        },
+        {
+          "id": "state",
+          "type": "Enum",
+          "rule": "Track pending, applying, applied, or failed."
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "local-review-storage",
+      "selected": "sqlite-with-tracked-settings",
+      "reason": "The controller already owns SQLite records, while storing the policy in Git provides a reviewable diff and an inverse change.",
+      "alternatives": [
+        {
+          "id": "sqlite-with-tracked-settings",
+          "benefit": "Reuse local transactions and keep policy changes reviewable in Git.",
+          "cost": "The controller must reconcile interrupted writes across two local stores."
+        },
+        {
+          "id": "single-database",
+          "benefit": "Store policy and audit state in one transaction.",
+          "cost": "The policy would leave the existing Git-reviewed project configuration."
+        },
+        {
+          "id": "hosted-controller",
+          "benefit": "A shared service could coordinate approvals across sites.",
+          "cost": "Hosting and remote data handling would exceed this local pilot scope."
+        }
+      ]
+    }
+  ],
+  "traces": [
+    {
+      "requirement": "low-stock-boundary",
+      "interfaces": [
+        "preview-build",
+        "approve-build",
+        "persist-review",
+        "inventory-settings-access"
+      ],
+      "schemas": ["inventory-settings", "chat-build-record"],
+      "decisions": ["local-review-storage"]
+    }
+  ],
+  "implementation": [
+    {
+      "requirement": "low-stock-boundary",
+      "request": "Set low stock threshold to 8",
+      "checks": [
+        { "quantity": 7, "expected": "low" },
+        { "quantity": 8, "expected": "low" },
+        { "quantity": 9, "expected": "normal" }
+      ]
+    }
+  ]
+}

@@ -25,6 +25,7 @@ program.hook('preAction', (_program, command) => {
       'usage',
       'mesh',
       'build',
+      'design',
     ].includes(command.parent?.name() ?? '')
   )
     process.once('SIGINT', interrupt);

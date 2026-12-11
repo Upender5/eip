@@ -27,10 +27,12 @@ Rehearse installation and the complete lifecycle with a disposable repository
 and synthetic accounts. Exercise invalid approval, wrong participants or
 projects, missing pairing, expired or revoked access, and restored data. The
 owner of an actual private pilot must approve the named repository, people,
-devices, actions, and data before onboarding. Use the approved physical LAN
-devices for that separate sign-off.
+devices, actions, and data before onboarding. The stage closeout accepted
+a Windows controller and an Ubuntu VM worker on an isolated virtual network
+as the pilot setup. Independent physical devices remain a separate deployment
+verification.
 
-## Verification and remaining sign-off
+## Verification and sign-off
 
 A clean Windows checkout copy installed from the committed lockfile using the
 offline npm cache and built with Node 24.16.0. Its compiled CLI completed the
@@ -40,5 +42,9 @@ required a fresh owner approval and pairing before another review could run.
 The focused pilot and mesh cases passed. The full Windows quality gate passed
 with 359 tests and two existing symlink cases skipped.
 
-The named owner approval and the actual participant's run on approved physical
-devices remain open. The disposable rehearsal used synthetic users and data.
+Stage 20 closed on 2026-12-11. The operator confirmed owner approval and
+reported that the worker paired over the virtual network, invitation replay
+was rejected, the aggregate scan and inventory checks passed, restore
+disabled prior access, and revocation denied the analyst and worker.
+The controller and worker shared one physical host. Physical LAN deployment
+and independent host failures remain outside this verification.
